@@ -6,16 +6,19 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ScaleGestureDetector;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -33,6 +36,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.termux.terminal.TerminalSession;
 import com.termux.view.TerminalView;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -78,8 +84,8 @@ public class NeoTerminalView extends LinearLayout {
         super(context);
         this.scId = scId;
         colorBg = Color.BLACK;
-        colorSurface = ThemeUtils.getColor(context, R.attr.colorSurfaceContainer);
-        colorSurfaceHigh = ThemeUtils.getColor(context, R.attr.colorSurfaceContainerHigh);
+        colorSurface = Color.BLACK;
+        colorSurfaceHigh = Color.rgb(38, 38, 38);
         colorText = Color.rgb(232, 232, 232);
         colorAccent = ThemeUtils.getColor(context, R.attr.colorPrimary);
         colorOnAccent = ThemeUtils.getColor(context, R.attr.colorOnPrimary);
@@ -141,7 +147,7 @@ public class NeoTerminalView extends LinearLayout {
             initialSessionAttached = true;
             attachInitialSession(getContext());
         } else {
-            getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+            getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
                 @Override
                 public void onGlobalLayout() {
                     if (getWidth() > 0 && getHeight() > 0 && !initialSessionAttached) {
@@ -248,7 +254,7 @@ public class NeoTerminalView extends LinearLayout {
         label.setTextSize(12f);
         label.setGravity(Gravity.CENTER_VERTICAL);
         label.setMaxLines(1);
-        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        label.setEllipsize(TextUtils.TruncateAt.END);
         label.setOnClickListener(v -> {
             switchToSession(entry);
             refreshTabStrip(context);
@@ -347,7 +353,7 @@ public class NeoTerminalView extends LinearLayout {
             toast("No active session to clear");
             return;
         }
-        byte[] sequence = "\033[H\033[2J\033[3J".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        byte[] sequence = "\033[H\033[2J\033[3J".getBytes(StandardCharsets.US_ASCII);
         session.getEmulator().append(sequence, sequence.length);
         terminalView.onScreenUpdated();
     }
@@ -467,6 +473,12 @@ public class NeoTerminalView extends LinearLayout {
         commandInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         commandInput.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         commandInput.setPadding(dp(12), 0, dp(12), 0);
+        commandInput.setOnFocusChangeListener((view, focused) -> {
+            if (focused) view.post(() -> {
+                Rect visibleBounds = new Rect(0, 0, view.getWidth(), view.getHeight());
+                view.requestRectangleOnScreen(visibleBounds, true);
+            });
+        });
         commandInput.setBackground(outlinedBackground());
         commandInput.setLayoutParams(new LinearLayout.LayoutParams(0, dp(42), 1f));
         commandInput.setOnEditorActionListener((textView, actionId, event) -> {

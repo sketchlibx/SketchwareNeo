@@ -69,6 +69,7 @@ public class ConfigActivity extends BaseAppCompatActivity {
     public static final String SETTING_USE_ASD_HIGHLIGHTER = "use-asd-highlighter";
     public static final String SETTING_CRITICAL_UPDATE_REMINDER = "critical-update-reminder";
     public static final String SETTING_FLOATING_PROGRESS_WINDOW = "floating-progress-window";
+    public static final String SETTING_AUTO_CLEANUP_AFTER_BUILD = "auto-cleanup-after-build";
     
     public static final String SETTING_BLOCKMANAGER_DIRECTORY_PALETTE_FILE_PATH = "palletteDir";
     public static final String SETTING_BLOCKMANAGER_DIRECTORY_BLOCK_FILE_PATH = "blockDir";
@@ -146,7 +147,8 @@ public class ConfigActivity extends BaseAppCompatActivity {
                 SETTING_USE_NEW_VERSION_CONTROL, SETTING_USE_ASD_HIGHLIGHTER, SETTING_BLOCKMANAGER_DIRECTORY_PALETTE_FILE_PATH,
                 SETTING_BLOCKMANAGER_DIRECTORY_BLOCK_FILE_PATH, SETTING_TREE_VIEW, SETTING_JAVA_TREE_VIEW,
                 SETTING_ASSETS_TREE_VIEW, SETTING_CPP_TREE_VIEW, SETTING_RESOURCE_TREE_VIEW, SETTING_GIT_DIRECT_PUSH,
-                SETTING_NEW_MOREBLOCK_CREATOR, SETTING_FLOATING_PROGRESS_WINDOW);
+                SETTING_NEW_MOREBLOCK_CREATOR, SETTING_FLOATING_PROGRESS_WINDOW,
+                SETTING_AUTO_CLEANUP_AFTER_BUILD);
 
         for (String key : keys) {
             settings.put(key, getDefaultValue(key));
@@ -160,6 +162,7 @@ public class ConfigActivity extends BaseAppCompatActivity {
                  SETTING_SHOW_EVERY_SINGLE_BLOCK, SETTING_USE_NEW_VERSION_CONTROL, SETTING_USE_ASD_HIGHLIGHTER, 
                  SETTING_TREE_VIEW, SETTING_JAVA_TREE_VIEW, SETTING_ASSETS_TREE_VIEW, SETTING_CPP_TREE_VIEW, SETTING_RESOURCE_TREE_VIEW, 
                  SETTING_GIT_DIRECT_PUSH, SETTING_NEW_MOREBLOCK_CREATOR, SETTING_FLOATING_PROGRESS_WINDOW,
+                 SETTING_AUTO_CLEANUP_AFTER_BUILD,
                  SETTING_SHIZUKU_AUTO_INSTALL, SETTING_SHIZUKU_AUTO_OPEN -> false;
             case SETTING_BACKUP_DIRECTORY -> "/.sketchware/backups/";
             case SETTING_ROOT_AUTO_OPEN_AFTER_INSTALLING -> true;
@@ -203,7 +206,8 @@ public class ConfigActivity extends BaseAppCompatActivity {
         
         content.addView(createCategoryHeader("Build Experience"));
         content.addView(createPreferenceCard(
-                createSwitchPreference(R.drawable.ic_mtrl_sync, "Floating Build Progress", "Show build progress in a small overlay when you leave the editor. Requires display-over-other-apps permission.", SETTING_FLOATING_PROGRESS_WINDOW)
+                createSwitchPreference(R.drawable.ic_mtrl_sync, "Floating Build Progress", "Show build progress in a small overlay when you leave the editor. Requires display-over-other-apps permission.", SETTING_FLOATING_PROGRESS_WINDOW),
+                createSwitchPreference(R.drawable.ic_mtrl_sync, "Auto clean up after build", "After a successful build, clear only the current project's generated .sketchware/mysc cache and keep its final APK. Applies to every project.", SETTING_AUTO_CLEANUP_AFTER_BUILD)
         ));
 
         content.addView(createCategoryHeader("Code Editor"));

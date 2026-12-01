@@ -27,6 +27,8 @@ import androidx.annotation.NonNull;
 
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 
@@ -117,11 +119,19 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
     @Override
     public void onStart() {
         super.onStart();
+        if (getDialog() == null) return;
         View bottomSheet = getDialog().findViewById(com.google.android.material.R.id.design_bottom_sheet);
-        if (bottomSheet != null) {
-            BottomSheetBehavior.from(bottomSheet).setState(BottomSheetBehavior.STATE_EXPANDED);
-            BottomSheetBehavior.from(bottomSheet).setSkipCollapsed(true);
-        }
+        if (bottomSheet == null) return;
+        int screenHeight = getResources().getDisplayMetrics().heightPixels;
+        int minHeight = SketchwareUtil.dpToPx(280);
+        int screenInset = SketchwareUtil.dpToPx(48);
+        int sheetHeight = Math.max(minHeight, Math.round(screenHeight * 0.88f));
+        ViewGroup.LayoutParams params = bottomSheet.getLayoutParams();
+        params.height = Math.min(sheetHeight, Math.max(1, screenHeight - screenInset));
+        bottomSheet.setLayoutParams(params);
+        BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bottomSheet);
+        behavior.setSkipCollapsed(true);
+        behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
     }
 
     @Override
@@ -136,6 +146,7 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
 
         initializeViews();
         initializeBuildModeSettings();
+        initializeSettingsTabs();
 
         binding.noWarnings.setOnClickListener(v -> binding.cbNoWarnings.performClick());
         binding.noHttpLegacy.setOnClickListener(v -> binding.cbNoHttpLegacy.performClick());
@@ -166,6 +177,35 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
         });
     }
 
+
+    private void initializeSettingsTabs() {
+        MaterialButtonToggleGroup tabs = binding.buildSettingsTabs;
+        MaterialButton environmentTab = binding.tabEnvironmentMode;
+        MaterialButton compilerTab = binding.tabCompilerFlags;
+        environmentTab.setCheckable(true);
+        compilerTab.setCheckable(true);
+        tabs.check(environmentTab.getId());
+        tabs.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (isChecked) showSettingsTab(checkedId == compilerTab.getId());
+        });
+        showSettingsTab(false);
+    }
+
+    private void showSettingsTab(boolean compilerTab) {
+        setSectionVisible(binding.buildEnvironmentHeading, !compilerTab);
+        setSectionVisible(binding.tilAndroidJar, !compilerTab);
+        setSectionVisible(binding.tilClasspath, !compilerTab);
+        setSectionVisible(binding.buildModeHeading, !compilerTab);
+        setSectionVisible(binding.buildModeCard, !compilerTab);
+        setSectionVisible(binding.buildCompilerHeading, compilerTab);
+        setSectionVisible(binding.compilerEngineCard, compilerTab);
+        setSectionVisible(binding.buildFlagsHeading, compilerTab);
+        setSectionVisible(binding.buildFlagsCard, compilerTab);
+    }
+
+    private void setSectionVisible(View section, boolean visible) {
+        if (section != null) section.setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
 
     private void initializeBuildModeSettings() {
         selectedDebugKeystoreId = projectSettings.getValue(

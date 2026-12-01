@@ -2238,7 +2238,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             }
 
             @Override public void scrollBy(float dx, float dy) {
-                viewLogicEditor.scrollBy(0, Math.round(dy));
+                viewLogicEditor.scrollBy(Math.round(dx), Math.round(dy));
                 showMinimap();
             }
         });
@@ -3030,6 +3030,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         o.setScaleX(editorZoom);
         o.setScaleY(editorZoom);
         if (zoomPercentText != null) zoomPercentText.setText(Math.round(editorZoom * 100f) + "%");
+        viewLogicEditor.post(() -> viewLogicEditor.scrollTo(viewLogicEditor.getScrollX(), viewLogicEditor.getScrollY()));
         viewLogicEditor.invalidate();
         updateBlockNotePositions();
         showMinimap();

@@ -182,6 +182,7 @@ import neo.sketchware.plugin.ui.PluginsTabFragment;
 import pro.sketchware.R;
 import pro.sketchware.databinding.DesignBinding;
 import neo.sketchware.buildtools.AndroidSdkPlatformManager;
+import neo.sketchware.buildtools.BuildCacheCleaner;
 import pro.sketchware.diagnostics.CrashlyticsReporter;
 import pro.sketchware.activities.appcompat.ManageAppCompatActivity;
 import pro.sketchware.activities.editor.command.ManageXMLCommandActivity;
@@ -1709,6 +1710,9 @@ private void checkAndInitGit() {
         private volatile boolean terminalResultReported;
         private long buildStartedAt;
         private boolean releaseBuild;
+        private volatile boolean buildSucceeded;
+        private String buildCacheProjectPath;
+        private String builtApkPath;
         private GetKeyStoreCredentialsDialog.Credentials signingCredentials;
         volatile boolean running;
 
@@ -1905,6 +1909,8 @@ private void checkAndInitGit() {
                 CustomGradleBuildManager.prepareBuild(sc_id);
                 if (canceled) return;
                 var q = new yq(activity.getApplicationContext(), sc_id);
+                buildCacheProjectPath = q.projectMyscPath;
+                builtApkPath = q.finalToInstallApkPath;
                 activity.q = q;
                 onProgress("Deleting temporary files...", 1);
                 FileUtil.deleteFile(q.projectMyscPath);
@@ -2002,6 +2008,8 @@ private void checkAndInitGit() {
                 }
                 if (canceled) return;
                 if (!markSuccessUnlessCanceled()) return;
+                buildSucceeded = true;
+                builtApkPath = q.finalToInstallApkPath;
                 if (terminalListener == null) {
                     if (RemoteAdbManager.isRemoteRunEnabled(appContext, buildScId)) {
                         try {
@@ -2083,7 +2091,16 @@ private void checkAndInitGit() {
                     PluginManager.notifyBuildError(buildScId, error);
                 }
             } finally {
-                if (buildLockAcquired) BUILD_LOCK.release();
+                boolean cleanupOwnsBuildLock = false;
+                try {
+                    if (buildSucceeded && buildCacheProjectPath != null
+                            && ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_AUTO_CLEANUP_AFTER_BUILD)) {
+                        cleanupOwnsBuildLock = scheduleAutomaticBuildCleanup(buildCacheProjectPath, buildScId, builtApkPath);
+                    }
+                } catch (RuntimeException cleanupSetupError) {
+                    Log.w("DesignActivity$BuildTask", "Automatic cleanup could not be scheduled; generated files were left untouched.", cleanupSetupError);
+                }
+                if (buildLockAcquired && !cleanupOwnsBuildLock) BUILD_LOCK.release();
                 boolean canceledAtEnd;
                 boolean unfinishedAtEnd = false;
                 synchronized (terminalStateLock) {
@@ -2136,6 +2153,29 @@ private void checkAndInitGit() {
                 }
             });
             if (!canceled && fProgress != null) fProgress.updateProgress(step);
+        }
+
+        private boolean scheduleAutomaticBuildCleanup(String projectPath, String projectId, String apkPath) {
+            try {
+                Thread cleanupThread = new Thread(() -> {
+                    try {
+                        BuildCacheCleaner.Result cleanup = BuildCacheCleaner.cleanAfterSuccessfulBuild(
+                                projectPath, projectId, apkPath);
+                        if (cleanup.success) Log.i("DesignActivity$BuildTask", cleanup.message);
+                        else Log.w("DesignActivity$BuildTask", "Automatic build cleanup was skipped: " + cleanup.message);
+                    } catch (RuntimeException cleanupError) {
+                        Log.w("DesignActivity$BuildTask", "Automatic build cleanup failed without affecting the APK.", cleanupError);
+                    } finally {
+                        BUILD_LOCK.release();
+                    }
+                }, "neo-build-cache-cleanup-" + projectId);
+                cleanupThread.setDaemon(true);
+                cleanupThread.start();
+                return true;
+            } catch (Throwable startError) {
+                Log.w("DesignActivity$BuildTask", "Could not start automatic build cleanup; build cache was left untouched.", startError);
+                return false;
+            }
         }
 
         private void onPostExecute() {

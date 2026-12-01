@@ -2,6 +2,7 @@ package com.besome.sketch.editor.view;
 
 import android.content.Context;
 import android.util.AttributeSet;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
@@ -69,7 +70,7 @@ public class ViewLogicEditor extends LogicEditorScrollView {
         int contentRight = getWidth();
         int contentBottom = getHeight();
         for (int i = 0; i < blockPane.getChildCount(); i++) {
-            android.view.View child = blockPane.getChildAt(i);
+            View child = blockPane.getChildAt(i);
             if (child.getVisibility() == GONE) continue;
             ViewGroup.LayoutParams childParams = child.getLayoutParams();
             int right = child.getRight();
@@ -86,6 +87,7 @@ public class ViewLogicEditor extends LogicEditorScrollView {
             params.width = contentRight;
             params.height = contentBottom;
             blockPane.setLayoutParams(params);
+            post(() -> scrollTo(getScrollX(), getScrollY()));
         }
     }
 

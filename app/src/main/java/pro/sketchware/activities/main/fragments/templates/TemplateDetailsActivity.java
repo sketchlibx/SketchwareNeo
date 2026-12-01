@@ -1,19 +1,31 @@
 package pro.sketchware.activities.main.fragments.templates;
 
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.Layout;
+import android.text.SpannableStringBuilder;
+import android.text.StaticLayout;
+import android.text.TextPaint;
+import android.text.method.LinkMovementMethod;
+import android.text.style.ClickableSpan;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.ProgressBar;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.drawable.DrawableCompat;
 
 import com.besome.sketch.editor.manage.view.ScreenPackageManager;
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
@@ -21,34 +33,25 @@ import com.bumptech.glide.Glide;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import org.json.JSONObject;
 
 import java.io.File;
-import java.util.List;
+import java.io.InterruptedIOException;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import pro.sketchware.R;
-import android.graphics.Typeface;
-import android.graphics.Color;
-import android.text.Layout;
-import android.text.SpannableStringBuilder;
-import android.text.StaticLayout;
-import android.text.TextPaint;
-import android.text.method.LinkMovementMethod;
-import android.text.style.ClickableSpan;
-import pro.sketchware.utility.SketchwareUtil;
 import neo.sketchware.templates.DownloadedTemplates;
-import java.util.Locale;
-import pro.sketchware.utility.ThemeUtils;
+import pro.sketchware.R;
 import pro.sketchware.activities.main.fragments.projects_store.ImageViewerActivity;
-import android.graphics.drawable.Drawable;
-import androidx.core.graphics.drawable.DrawableCompat;
+import pro.sketchware.utility.SketchwareUtil;
+import pro.sketchware.utility.ThemeUtils;
 
 public final class TemplateDetailsActivity extends BaseAppCompatActivity {
     public static final String EXTRA_TEMPLATE_JSON = "template_json";
@@ -112,16 +115,20 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
         titleArea.setGravity(Gravity.CENTER_VERTICAL);
         titleArea.setPadding(dp(20), dp(18), dp(20), dp(18));
         detailsCard.addView(titleArea);
+        MaterialCardView iconCard = new MaterialCardView(this);
+        iconCard.setRadius(dp(18));
+        iconCard.setCardElevation(0f);
+        iconCard.setStrokeWidth(dp(1));
+        iconCard.setStrokeColor(MaterialColors.getColor(iconCard, R.attr.colorOutlineVariant));
+        iconCard.setCardBackgroundColor(MaterialColors.getColor(iconCard, R.attr.colorSurfaceContainerHigh));
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(64), dp(64));
+        iconParams.setMarginEnd(dp(16));
+        titleArea.addView(iconCard, iconParams);
         ImageView appIcon = new ImageView(this);
         appIcon.setScaleType(ImageView.ScaleType.CENTER_CROP);
         appIcon.setContentDescription("Template icon");
         appIcon.setImageResource(R.drawable.ic_mtrl_dashboard);
-        appIcon.setBackgroundColor(MaterialColors.getColor(
-                appIcon, R.attr.colorSurfaceContainerHigh));
-        appIcon.setClipToOutline(true);
-        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(56), dp(56));
-        iconParams.setMarginEnd(dp(16));
-        titleArea.addView(appIcon, iconParams);
+        iconCard.addView(appIcon, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout titleColumn = new LinearLayout(this);
         titleColumn.setOrientation(LinearLayout.VERTICAL);
         titleColumn.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
@@ -180,9 +187,9 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
         cancelDownloadButton = new MaterialButton(this);
         cancelDownloadButton.setText("");
         cancelDownloadButton.setIconResource(R.drawable.ic_mtrl_cancel);
-        cancelDownloadButton.setIconTint(android.content.res.ColorStateList.valueOf(
+        cancelDownloadButton.setIconTint(ColorStateList.valueOf(
                 ThemeUtils.getColor(this, R.attr.colorOnSurface)));
-        cancelDownloadButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+        cancelDownloadButton.setBackgroundTintList(ColorStateList.valueOf(
                 MaterialColors.getColor(root, R.attr.colorSurfaceContainerHigh)));
         cancelDownloadButton.setCornerRadius(dp(24));
         cancelDownloadButton.setInsetTop(0);
@@ -211,10 +218,10 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
         if (!item.version.isBlank()) packageInfo.append("\nRelease  ·  ").append(item.version);
         if (!item.minHostVersion.isBlank()) packageInfo.append("\nMinimum host version  ·  ").append(item.minHostVersion);
         addSection(root, "Package information", packageInfo.toString());
-        if (item.screenCount >= 0) {
-            String screenLabel = item.screenCount + (item.screenCount == 1 ? " screen included" : " screens included");
-            screensInfo = addSection(root, "Included screens", screenLabel + "\nExact screen names are displayed after package verification.");
-        }
+        String screenLabel = item.screenCount >= 0
+                ? item.screenCount + (item.screenCount == 1 ? " screen included" : " screens included")
+                : "Screen information will be shown after package verification.";
+        screensInfo = addSection(root, "Included screens", screenLabel);
 
         List<String> screenshotUrls = getScreenshotUrls();
         if (!screenshotUrls.isEmpty()) {
@@ -240,6 +247,8 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
                 image.setOnClickListener(v -> openScreenshotViewer(imageIndex));
             }
             root.addView(galleryScroll);
+        } else {
+            addSection(root, "Screenshots", "No screenshots available.");
         }
 
         if (!item.changelogUrl.isBlank() || !item.documentationUrl.isBlank() || !item.sourceCodeUrl.isBlank()) {
@@ -394,7 +403,7 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
                                 return cancellation.get();
                             }
                         }, forceDownload);
-                if (cancellation.get()) throw new java.io.InterruptedIOException("Template download cancelled.");
+                if (cancellation.get()) throw new InterruptedIOException("Template download cancelled.");
                 packageContent = ScreenPackageManager.readPackage(packageFile);
             } catch (Exception error) {
                 failure = safeMessage(error);

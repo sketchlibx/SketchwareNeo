@@ -1,5 +1,6 @@
 package pro.sketchware.activities.main.fragments.templates;
 
+import android.content.res.ColorStateList;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -10,6 +11,8 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.color.MaterialColors;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -53,9 +56,22 @@ final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder>
         holder.version.setText(item.version.isBlank() ? "" : "v" + item.version);
         holder.version.setVisibility(item.version.isBlank() ? View.GONE : View.VISIBLE);
         holder.featured.setVisibility(item.featured ? View.VISIBLE : View.GONE);
+        if (item.featured) {
+            holder.featured.setBackgroundTintList(ColorStateList.valueOf(
+                    MaterialColors.getColor(holder.itemView, R.attr.colorSecondaryContainer)));
+            holder.featured.setTextColor(MaterialColors.getColor(holder.itemView, R.attr.colorOnSecondaryContainer));
+        }
         boolean official = false;
         for (String tag : item.tags) if ("official".equalsIgnoreCase(tag.trim())) { official = true; break; }
         holder.official.setVisibility(official ? View.VISIBLE : View.GONE);
+        if (official) {
+            holder.official.setBackgroundTintList(ColorStateList.valueOf(
+                    MaterialColors.getColor(holder.itemView, R.attr.colorCoolGreenContainer)));
+            holder.official.setTextColor(MaterialColors.getColor(holder.itemView, R.attr.colorOnCoolGreenContainer));
+        }
+        holder.category.setChipBackgroundColor(ColorStateList.valueOf(
+                MaterialColors.getColor(holder.itemView, R.attr.colorSurfaceContainerHigh)));
+        holder.category.setTextColor(MaterialColors.getColor(holder.itemView, R.attr.colorOnSurfaceVariant));
         StringBuilder metadata = new StringBuilder();
         if (item.screenCount >= 0) metadata.append(item.screenCount).append(item.screenCount == 1 ? " screen" : " screens");
         if (item.downloads >= 0) {
@@ -73,18 +89,26 @@ final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder>
             holder.icon.setImageResource(R.drawable.ic_mtrl_dashboard);
         }
         String screenshotUrl = item.screenshots.isEmpty() ? "" : item.screenshots.get(0);
+        ViewGroup.LayoutParams mediaParams = holder.mediaHeader.getLayoutParams();
+        mediaParams.height = screenshotUrl.isBlank() ? dp(holder.itemView, 68) : dp(holder.itemView, 124);
+        holder.mediaHeader.setLayoutParams(mediaParams);
         if (!screenshotUrl.isBlank()) {
-            holder.preview.setVisibility(View.VISIBLE);
-            Glide.with(holder.preview).load(screenshotUrl).centerCrop().override(120, 220)
+            holder.previewCard.setVisibility(View.VISIBLE);
+            holder.preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            Glide.with(holder.preview).load(screenshotUrl).fitCenter().override(280, 496)
                     .placeholder(R.drawable.ic_mtrl_preview).error(R.drawable.ic_mtrl_preview).into(holder.preview);
         } else {
-            holder.preview.setVisibility(View.INVISIBLE);
+            holder.previewCard.setVisibility(View.GONE);
             Glide.with(holder.preview).clear(holder.preview);
         }
         holder.itemView.setOnClickListener(v -> { if (click != null) click.onClick(item); });
     }
 
     @Override public int getItemCount() { return items.size(); }
+
+    private static int dp(View view, float value) {
+        return Math.round(view.getResources().getDisplayMetrics().density * value);
+    }
 
     private static String formatCount(long count) {
         if (count >= 1_000_000) return String.format(Locale.ROOT, "%.1fM", count / 1_000_000d);
@@ -95,10 +119,12 @@ final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder>
     static final class Holder extends RecyclerView.ViewHolder {
         final ImageView icon;
         final ImageView preview;
+        final View previewCard;
+        final View mediaHeader;
         final TextView title;
         final TextView description;
         final TextView metadata;
-        final com.google.android.material.chip.Chip category;
+        final Chip category;
         final TextView developer;
         final TextView version;
         final TextView featured;
@@ -107,6 +133,8 @@ final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder>
             super(itemView);
             icon = itemView.findViewById(R.id.template_icon);
             preview = itemView.findViewById(R.id.template_preview);
+            previewCard = itemView.findViewById(R.id.template_preview_card);
+            mediaHeader = itemView.findViewById(R.id.template_media_header);
             title = itemView.findViewById(R.id.template_title);
             description = itemView.findViewById(R.id.template_description);
             metadata = itemView.findViewById(R.id.template_metadata);
