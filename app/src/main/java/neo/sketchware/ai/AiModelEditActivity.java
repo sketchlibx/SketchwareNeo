@@ -140,8 +140,17 @@ public class AiModelEditActivity extends BaseAppCompatActivity {
             binding.buttonAdvancedOptions.setText(expand ? "Hide advanced options" : "Advanced options (optional)");
         });
 
-        binding.buttonModeLocal.setCheckable(true);
-        binding.buttonModeCloud.setCheckable(true);
+        if (!providerIds.isEmpty() && initial >= 0 && initial < providerIds.size()) {
+            AiProvider initialProvider = providers.get(providerIds.get(initial));
+            if (initialProvider != null) {
+                binding.providerModeGroup.check(initialProvider.isLocal()
+                        ? R.id.buttonModeLocal : R.id.buttonModeCloud);
+            }
+        } else {
+            binding.providerModeGroup.clearChecked();
+            binding.buttonModeLocal.setEnabled(false);
+            binding.buttonModeCloud.setEnabled(false);
+        }
         binding.buttonModeLocal.setOnClickListener(v -> selectProviderType(true));
         binding.buttonModeCloud.setOnClickListener(v -> selectProviderType(false));
     }
@@ -190,8 +199,9 @@ public class AiModelEditActivity extends BaseAppCompatActivity {
         int selectedText = com.google.android.material.color.MaterialColors.getColor(binding.getRoot(), R.attr.colorOnPrimaryContainer);
         int idleBackground = com.google.android.material.color.MaterialColors.getColor(binding.getRoot(), R.attr.colorSurfaceContainerHigh);
         int idleText = com.google.android.material.color.MaterialColors.getColor(binding.getRoot(), R.attr.colorOnSurfaceVariant);
-        binding.buttonModeLocal.setChecked(local);
-        binding.buttonModeCloud.setChecked(!local);
+        binding.providerModeGroup.setSingleSelection(true);
+        binding.providerModeGroup.setSelectionRequired(true);
+        binding.providerModeGroup.check(local ? R.id.buttonModeLocal : R.id.buttonModeCloud);
         binding.buttonModeLocal.setBackgroundTintList(android.content.res.ColorStateList.valueOf(local ? selectedBackground : idleBackground));
         binding.buttonModeCloud.setBackgroundTintList(android.content.res.ColorStateList.valueOf(!local ? selectedBackground : idleBackground));
         binding.buttonModeLocal.setTextColor(local ? selectedText : idleText);
@@ -212,6 +222,8 @@ public class AiModelEditActivity extends BaseAppCompatActivity {
             applyProviderCapabilities(providerIds.get(selected), true);
             return;
         }
+        AiProvider current = selectedProvider(String.valueOf(binding.dropdownProvider.getText()).trim());
+        if (current != null) updateProviderModeSelection(current.isLocal());
         Toast.makeText(this, local ? "Local provider is unavailable" : "Cloud providers are unavailable", Toast.LENGTH_SHORT).show();
     }
 

@@ -14,6 +14,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -1429,13 +1430,49 @@ private void checkAndInitGit() {
         });
         updateLockState.run();
 
-        int popupWidth = Math.min(previewZoomDp(320), getResources().getDisplayMetrics().widthPixels - previewZoomDp(32));
-        previewZoomPopup = new PopupWindow(card, popupWidth, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        View decor = getWindow().getDecorView();
+        Rect visibleFrame = new Rect();
+        decor.getWindowVisibleDisplayFrame(visibleFrame);
+        int popupWidth = Math.max(1, Math.min(previewZoomDp(320),
+                visibleFrame.width() - previewZoomDp(16)));
+        card.measure(View.MeasureSpec.makeMeasureSpec(popupWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int maxPopupHeight = Math.max(1, visibleFrame.height() - previewZoomDp(16));
+        int measuredHeight = card.getMeasuredHeight();
+        View popupContent = card;
+        int popupHeight = Math.min(measuredHeight, maxPopupHeight);
+        if (measuredHeight > maxPopupHeight) {
+            android.widget.ScrollView scrollView = new android.widget.ScrollView(this);
+            scrollView.setFillViewport(false);
+            scrollView.setVerticalScrollBarEnabled(true);
+            scrollView.setClipToPadding(false);
+            scrollView.addView(card, new android.widget.ScrollView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            popupContent = scrollView;
+        }
+        previewZoomPopup = new PopupWindow(popupContent, popupWidth, popupHeight, true);
         previewZoomPopup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         previewZoomPopup.setOutsideTouchable(true);
         previewZoomPopup.setElevation(previewZoomDp(8));
         previewZoomPopup.setOnDismissListener(() -> previewZoomPopup = null);
-        previewZoomPopup.showAsDropDown(anchor, -previewZoomDp(16), previewZoomDp(4), Gravity.END);
+        int[] anchorLocation = new int[2];
+        int[] decorLocation = new int[2];
+        anchor.getLocationOnScreen(anchorLocation);
+        decor.getLocationOnScreen(decorLocation);
+        int margin = previewZoomDp(8);
+        int screenX = anchorLocation[0] + anchor.getWidth() - popupWidth;
+        screenX = Math.max(visibleFrame.left + margin,
+                Math.min(screenX, visibleFrame.right - popupWidth - margin));
+        int screenY = anchorLocation[1] - popupHeight - margin;
+        if (screenY < visibleFrame.top + margin) {
+            screenY = Math.min(anchorLocation[1] + anchor.getHeight() + margin,
+                    visibleFrame.bottom - popupHeight - margin);
+        }
+        screenY = Math.max(visibleFrame.top + margin,
+                Math.min(screenY, visibleFrame.bottom - popupHeight - margin));
+        int x = screenX - decorLocation[0];
+        int y = screenY - decorLocation[1];
+        previewZoomPopup.showAtLocation(decor, Gravity.TOP | Gravity.LEFT, x, y);
     }
 
     private void updatePreviewZoomPresetStyles(int[] values, LinearLayout[] rows, TextView[] labels,
@@ -1613,13 +1650,7 @@ private void checkAndInitGit() {
     void toProguardManager() { launchActivity(ManageProguardActivity.class, null); }
     void toResourceManager() { launchActivity(ManageResourceActivity.class, openResourcesManager); }
     void toResourceEditor() { launchActivity(ResourcesEditorActivity.class, openResourcesManager); }
-    void toStringFogManager() {
-        var fragmentManager = getSupportFragmentManager();
-        if (fragmentManager.findFragmentByTag("stringFogFragment") == null) {
-            var bottomSheet = new ManageStringFogFragment();
-            bottomSheet.show(fragmentManager, "stringFogFragment");
-        }
-    }
+    void toStringFogManager() { toProguardManager(); }
     void toFontManager() { launchActivity(ManageFontActivity.class, null); }
     void toLottieManager() { launchActivity(LottieManagerActivity.class, null); }
     void toImageManager() { launchActivity(ManageImageActivity.class, openImageManager); }

@@ -13,6 +13,7 @@ import java.util.HashMap;
 
 import mod.agus.jcoderz.editor.manage.library.locallibrary.ManageLocalLibrary;
 import mod.hey.studios.code.SrcCodeEditor;
+import mod.hey.studios.project.stringfog.StringfogHandler;
 import pro.sketchware.R;
 import pro.sketchware.databinding.ManageProguardBinding;
 import pro.sketchware.utility.SketchwareUtil;
@@ -20,6 +21,7 @@ import pro.sketchware.utility.SketchwareUtil;
 public class ManageProguardActivity extends BaseAppCompatActivity {
 
     private ProguardHandler pg;
+    private StringfogHandler stringfogHandler;
     private ManageProguardBinding binding;
     private String sc_id;
 
@@ -38,6 +40,7 @@ public class ManageProguardActivity extends BaseAppCompatActivity {
         }
 
         pg = new ProguardHandler(sc_id);
+        stringfogHandler = new StringfogHandler(sc_id);
 
         _initToolbar();
         initializeSwitches();
@@ -49,7 +52,7 @@ public class ManageProguardActivity extends BaseAppCompatActivity {
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayShowTitleEnabled(false);
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-            getSupportActionBar().setTitle("Code Shrinker Manager");
+            getSupportActionBar().setTitle("Code Protection");
         }
         binding.toolbar.setNavigationOnClickListener(view -> onBackPressed());
     }
@@ -59,6 +62,12 @@ public class ManageProguardActivity extends BaseAppCompatActivity {
         binding.swPgDebug.setChecked(pg.isDebugFilesEnabled());
         binding.r8Enabled.setChecked(pg.isR8Enabled());
         binding.swKeepLineNumbers.setChecked(pg.isKeepLineNumbersEnabled());
+        binding.switchStringFog.setChecked(stringfogHandler.isStringfogEnabled());
+        updateStringFogStatus(stringfogHandler.isStringfogEnabled());
+        binding.switchStringFog.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            stringfogHandler.setStringfogEnabled(isChecked);
+            updateStringFogStatus(isChecked);
+        });
 
         binding.swPgEnabled.setOnCheckedChangeListener((buttonView, isChecked) -> {
             pg.setProguardEnabled(isChecked);
@@ -71,6 +80,12 @@ public class ManageProguardActivity extends BaseAppCompatActivity {
         });
         binding.swKeepLineNumbers.setOnCheckedChangeListener((buttonView, isChecked) -> pg.setKeepLineNumbersEnabled(isChecked));
         updateDependentControls();
+    }
+
+    private void updateStringFogStatus(boolean enabled) {
+        binding.textStringFogStatus.setText(enabled
+                ? "StringFog is enabled for the next build."
+                : "StringFog is disabled.");
     }
 
     private void initializeClickListeners() {

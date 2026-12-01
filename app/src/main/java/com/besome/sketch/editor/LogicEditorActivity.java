@@ -252,19 +252,6 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     private View editorStatusCard;
     private View minimapCard;
     private LogicMinimapView minimapView;
-    private final Runnable hideMinimapRunnable = () -> {
-        if (minimapCard == null) return;
-        minimapCard.animate().alpha(0f).setDuration(180).withEndAction(() -> {
-            if (minimapCard != null) minimapCard.setVisibility(View.GONE);
-        }).start();
-    };
-    private final Runnable minimapRefreshRunnable = new Runnable() {
-        @Override public void run() {
-            if (minimapCard == null || minimapCard.getVisibility() != View.VISIBLE) return;
-            minimapView.invalidate();
-            minimapView.postDelayed(this, 120);
-        }
-    };
     private View editorStatusProblemChip;
     private FrameLayout editorNotesOverlay;
     private boolean editorBlocksReady;
@@ -2280,7 +2267,13 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             });
             editorStatusProblemChip.setContentDescription("Show all block input problems");
         }
-        if (viewLogicEditor != null) viewLogicEditor.setOnEditorScrollChangedListener(this::updateBlockNotePositions);
+        if (viewLogicEditor != null) viewLogicEditor.setOnEditorScrollChangedListener(() -> {
+            updateBlockNotePositions();
+            showMinimap();
+        });
+        minimapCard.setVisibility(View.VISIBLE);
+        minimapCard.setAlpha(1f);
+        minimapView.postInvalidateOnAnimation();
         zoomPercentText = findViewById(R.id.editor_zoom_percent);
         findViewById(R.id.editor_zoom_in).setOnClickListener(v -> setEditorZoom(editorZoom + 0.1f));
         findViewById(R.id.editor_zoom_out).setOnClickListener(v -> setEditorZoom(editorZoom - 0.1f));
@@ -3017,19 +3010,17 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     }
 
     private void showMinimap() {
-        if (minimapCard == null || isFinishing()) return;
-        minimapCard.removeCallbacks(hideMinimapRunnable);
+        if (minimapCard == null || minimapView == null || isFinishing()) return;
         if (minimapCard.getVisibility() != View.VISIBLE) {
-            minimapCard.setAlpha(0f);
+            minimapCard.setAlpha(1f);
             minimapCard.setVisibility(View.VISIBLE);
-            minimapView.post(minimapRefreshRunnable);
         }
         java.util.HashSet<View> problemViews = new java.util.HashSet<>();
         for (EditorProblem problem : collectEditorProblems()) problemViews.add(problem.block);
         minimapView.setProblemBlocks(problemViews);
         minimapCard.animate().cancel();
-        minimapCard.animate().alpha(1f).setDuration(120).start();
-        minimapCard.postDelayed(hideMinimapRunnable, 2600);
+        minimapCard.setAlpha(1f);
+        minimapView.invalidate();
     }
 
     private void setEditorZoom(float requested) {
@@ -3267,6 +3258,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             if (editorStatusProblemChip != null) editorStatusProblemChip.setVisibility(View.GONE);
             Log.w("LogicEditorActivity", "Unable to refresh editor status", error);
         }
+        showMinimap();
     }
 
     private void highlightAllEmptyInputs() {

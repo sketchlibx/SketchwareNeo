@@ -124,12 +124,12 @@
         
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/editor_minimap_card"
-                android:layout_width="84dp"
-                android:layout_height="108dp"
+                android:layout_width="136dp"
+                android:layout_height="112dp"
                 android:layout_gravity="top|end"
                 android:layout_margin="10dp"
-                android:alpha="0"
-                android:visibility="gone"
+                android:alpha="1"
+                android:visibility="visible"
                 app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
                 app:cardCornerRadius="12dp"
                 app:cardElevation="4dp"

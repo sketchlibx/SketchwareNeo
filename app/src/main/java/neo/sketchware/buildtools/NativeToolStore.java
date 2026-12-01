@@ -168,6 +168,12 @@ public final class NativeToolStore {
             .append(":")
             .append(serverLib.getAbsolutePath());
 
+    File jvmDirectory = jdkHome.getParentFile();
+    if (jvmDirectory != null && "jvm".equalsIgnoreCase(jvmDirectory.getName())
+            && jvmDirectory.getParentFile() != null) {
+        libraryPath.append(":").append(jvmDirectory.getParentFile().getAbsolutePath());
+    }
+
     environment.put("LD_LIBRARY_PATH", libraryPath.toString());
 
     Process process = builder.start();
@@ -207,6 +213,19 @@ public final class NativeToolStore {
                 && (header[2] == 3 && header[3] == 4 || header[2] == 5 && header[3] == 6
                 || header[2] == 7 && header[3] == 8);
         if (!zipSignature) {
+            if (headerLength >= 8 && header[0] == '!' && header[1] == '<'
+                    && header[2] == 'a' && header[3] == 'r' && header[4] == 'c'
+                    && header[5] == 'h' && header[6] == '>' && header[7] == '\n') {
+                return "The URL returned a Debian/Termux .deb package (ar archive), not a ZIP. This importer accepts a self-contained JDK ZIP with bin/javac, bin/java and lib/. A .deb package must be installed with its Termux package dependencies and cannot be copied into the managed JDK folder as-is.";
+            }
+            if (headerLength >= 6 && (header[0] & 0xff) == 0xfd && header[1] == '7'
+                    && header[2] == 'z' && header[3] == 'X' && header[4] == 'Z' && header[5] == 0) {
+                return "The URL returned an XZ-compressed archive (commonly data.tar.xz inside a Termux .deb), not a ZIP. Download a self-contained JDK ZIP rather than the raw package payload.";
+            }
+            if (headerLength >= 4 && (header[0] & 0xff) == 0x28 && (header[1] & 0xff) == 0xb5
+                    && (header[2] & 0xff) == 0x2f && (header[3] & 0xff) == 0xfd) {
+                return "The URL returned a Zstandard-compressed archive, not a ZIP. This importer currently accepts ZIP bundles only.";
+            }
             if (headerLength > 0 && (header[0] == '<' || header[0] == '{')) {
                 return "The URL returned a web page or API response, not a ZIP archive. Use the direct HTTPS asset URL for the Android-compatible OpenJDK 17 ZIP.";
             }
@@ -278,18 +297,14 @@ public final class NativeToolStore {
             if (!staging.mkdirs()) throw new IllegalStateException("Could not prepare the JDK import directory.");
             try {
                 extractZip(source, staging, MAX_JDK_UNPACKED, false);
-                File javac = findFile(staging, "javac", 6);
-                if (javac == null || !"bin".equals(javac.getParentFile().getName())) {
-                    throw new IllegalArgumentException("The archive must contain a Termux-compatible bin/javac executable.");
+                File candidate = findJdkHome(staging, 16);
+                if (candidate == null) {
+                    throw new IllegalArgumentException("The ZIP was extracted, but no complete JDK home was found. It must contain the same JDK directory with bin/javac, bin/java and lib/. Termux packages nested under usr/lib/jvm are supported.");
                 }
-                File candidate = javac.getParentFile().getParentFile();
-                if (candidate == null || !new File(candidate, "lib").isDirectory()
-                        || findFile(candidate, "java", 2) == null) {
-                    throw new IllegalArgumentException("The archive does not contain a complete JDK installation.");
-                }
+                File javac = new File(candidate, "bin/javac");
+                File java = new File(candidate, "bin/java");
                 Os.chmod(javac.getAbsolutePath(), 0700);
-                File java = findFile(candidate, "java", 2);
-                if (java != null) Os.chmod(java.getAbsolutePath(), 0700);
+                Os.chmod(java.getAbsolutePath(), 0700);
                 String version = getJavacVersion(javac);
                 if (!version.matches("(?is).*\\bjavac\\s+17(?:[.+-]|\\s|$).*")) {
                     throw new IllegalArgumentException("The selected compiler is not OpenJDK 17: " + version);
@@ -365,6 +380,23 @@ public final class NativeToolStore {
                 }
             }
         }
+    }
+
+    private static File findJdkHome(File root, int maxDepth) {
+        if (root == null || maxDepth < 0 || !root.isDirectory()) return null;
+        File[] children = root.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                if (!child.isDirectory()) continue;
+                File found = findJdkHome(child, maxDepth - 1);
+                if (found != null) return found;
+            }
+        }
+        File bin = new File(root, "bin");
+        File javac = new File(bin, "javac");
+        File java = new File(bin, "java");
+        File lib = new File(root, "lib");
+        return bin.isDirectory() && javac.isFile() && java.isFile() && lib.isDirectory() ? root : null;
     }
 
     private static File findFile(File root, String name, int maxDepth) {

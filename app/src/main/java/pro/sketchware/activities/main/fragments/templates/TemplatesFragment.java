@@ -82,6 +82,7 @@ public final class TemplatesFragment extends Fragment {
     @Nullable @Override public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         root = inflater.inflate(R.layout.fragment_templates, container, false);
         list = (RecyclerView) root;
+        list.setLayoutManager(new LinearLayoutManager(requireContext()));
         header = inflater.inflate(R.layout.item_templates_header, list, false);
         categories = header.findViewById(R.id.templates_categories);
         state = header.findViewById(R.id.templates_state);
@@ -98,7 +99,6 @@ public final class TemplatesFragment extends Fragment {
         recentList = header.findViewById(R.id.templates_recent_list);
         searchInput = header.findViewById(R.id.templates_search);
         adapter = new TemplateAdapter(this::openDetails);
-        list.setLayoutManager(new LinearLayoutManager(requireContext()));
         list.setItemAnimator(null);
         list.setNestedScrollingEnabled(true);
         list.setItemViewCacheSize(8);

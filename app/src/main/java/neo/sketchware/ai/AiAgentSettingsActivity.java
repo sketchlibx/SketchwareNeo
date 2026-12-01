@@ -41,14 +41,18 @@ public class AiAgentSettingsActivity extends BaseAppCompatActivity implements Ai
         adapter = new AiModelAdapter(this);
         binding.recyclerViewAiModels.setAdapter(adapter);
 
+        binding.agentFilters.setSingleSelection(true);
+        binding.agentFilters.setSelectionRequired(true);
         binding.agentFilters.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (!isChecked) return;
             if (checkedId == R.id.tabLocal) filter = 1;
             else if (checkedId == R.id.tabCloud) filter = 2;
             else filter = 0;
+            if (group.getCheckedButtonId() != checkedId) group.check(checkedId);
             updateFilterStyles();
             refreshAgents();
         });
+        filter = 0;
         binding.agentFilters.check(R.id.tabAll);
         updateFilterStyles();
 

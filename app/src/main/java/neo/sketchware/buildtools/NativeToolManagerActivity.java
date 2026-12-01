@@ -393,9 +393,10 @@ public class NativeToolManagerActivity extends BaseAppCompatActivity {
 
     private void downloadJdk(String address, String expectedSha) {
         if (operationInProgress) return;
-        setBusy(true, "Downloading OpenJDK 17…");
+        setBusy(true, "Downloading OpenJDK 17…", false);
         new Thread(() -> {
             File archive = new File(getCacheDir(), "openjdk17.zip.part");
+            boolean globalLoadingStarted = false;
             try {
                 URL current = new URL(address);
                 HttpURLConnection connection = null;
@@ -462,18 +463,24 @@ public class NativeToolManagerActivity extends BaseAppCompatActivity {
                 if (!expectedSha.isEmpty() && !expectedSha.equals(actual.toString())) {
                     throw new SecurityException("The downloaded JDK does not match the SHA-256 you entered. Nothing was installed.");
                 }
+                String archiveReport = NativeToolStore.analyzeJdkArchive(archive);
+                if (archiveReport == null || !archiveReport.startsWith("The ZIP structure contains bin/javac, bin/java and lib/")) {
+                    throw new IllegalArgumentException(archiveReport == null
+                            ? "The downloaded file is not a supported OpenJDK 17 ZIP."
+                            : archiveReport);
+                }
+                globalLoadingStarted = true;
                 runOnUiThread(() -> {
-                    if (isUsable()) {
-                        binding.progress.setIndeterminate(true);
-                        BuildToolsUi.setTextAnimated(binding.summary, "Extracting and verifying OpenJDK 17…");
-                    }
+                    if (!isUsable()) return;
+                    setBusy(true, "Extracting and verifying OpenJDK 17…", true);
+                    binding.progress.setIndeterminate(true);
                 });
                 try (InputStream input = new FileInputStream(archive)) {
                     NativeToolStore.importJdkArchive(getApplicationContext(), input);
                 }
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
-                    setBusy(false, "OpenJDK 17 downloaded, verified and installed. SHA-256: " + actual.substring(0, 16) + "…");
+                    setBusy(false, "OpenJDK 17 downloaded, verified and installed. SHA-256: " + actual.substring(0, 16) + "…", true);
                     refreshAll();
                 });
             } catch (Exception error) {
@@ -481,9 +488,10 @@ public class NativeToolManagerActivity extends BaseAppCompatActivity {
                 String diagnosis = NativeToolStore.analyzeJdkArchive(archive);
                 if (diagnosis != null && !diagnosis.isBlank() && archive.isFile()) detail += "\n\nArchive analysis: " + diagnosis;
                 final String diagnosticMessage = detail;
+                final boolean hideGlobalLoading = globalLoadingStarted;
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
-                    setBusy(false, diagnosticMessage);
+                    setBusy(false, diagnosticMessage, hideGlobalLoading);
                 });
             } finally {
                 archive.delete();
@@ -695,8 +703,14 @@ public class NativeToolManagerActivity extends BaseAppCompatActivity {
     }
 
     private void setBusy(boolean busy, String message) {
+        setBusy(busy, message, true);
+    }
+
+    private void setBusy(boolean busy, String message, boolean useGlobalLoading) {
         operationInProgress = busy;
-        if (busy) k(); else h();
+        if (useGlobalLoading) {
+            if (busy) k(); else h();
+        }
         if (binding == null) return;
         binding.progress.setVisibility(busy ? View.VISIBLE : View.GONE);
         binding.progress.setIndeterminate(true);

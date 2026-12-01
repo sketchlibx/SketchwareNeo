@@ -73,7 +73,7 @@ public class LogicMinimapView extends View {
     protected void onDraw(Canvas canvas) {
         if (pane == null || viewport == null || navigator == null) return;
         int onSurfaceVariant = ThemeUtils.getColor(getContext(), R.attr.colorOnSurfaceVariant);
-        int lightBlue = 0xFF4C8DFF;
+        int lightBlue = ThemeUtils.getColor(getContext(), R.attr.colorPrimary);
         blockPaint.setColor((onSurfaceVariant & 0x00FFFFFF) | 0x99000000);
         eventLabelPaint.setColor(onSurfaceVariant);
         viewportFill.setColor((lightBlue & 0x00FFFFFF) | 0x26000000);
