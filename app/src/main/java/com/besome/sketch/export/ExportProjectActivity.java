@@ -23,6 +23,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import org.spongycastle.jce.provider.BouncyCastleProvider;
 
 import java.io.File;
+import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.security.Security;
 import java.util.ArrayList;
@@ -48,12 +49,19 @@ import mod.hey.studios.compiler.kotlin.KotlinCompilerBridge;
 import mod.hey.studios.project.proguard.ProguardHandler;
 import mod.hey.studios.project.stringfog.StringfogHandler;
 import mod.hey.studios.util.Helper;
+import mod.hey.studios.project.ProjectSettings;
+import mod.hey.studios.build.BuildSettings;
+import neo.sketchware.buildtools.BuildToolsActivity;
 import mod.jbk.build.BuildProgressReceiver;
 import mod.jbk.build.BuiltInLibraries;
 import mod.jbk.build.compiler.bundle.AppBundleCompiler;
 import mod.jbk.export.GetKeyStoreCredentialsDialog;
+import mod.jbk.export.KeystoreRepository;
+import mod.jbk.export.ProjectSigningCredentialsStore;
 import mod.jbk.util.TestkeySignBridge;
 import pro.sketchware.R;
+import pro.sketchware.diagnostics.CrashlyticsReporter;
+import neo.sketchware.buildtools.AndroidSdkPlatformManager;
 import pro.sketchware.utility.FilePathUtil;
 import pro.sketchware.utility.FileUtil;
 import mod.hey.studios.activity.managers.cpp.CppExporter;
@@ -237,7 +245,7 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                 CppValidator.ValidationResult validation =
                         CppValidator.validate(project_metadata, sc_id);
                 if (!validation.passed) {
-                    android.util.Log.w("ProjectExporter",
+                    Log.w("ProjectExporter",
                             "C/C++ export validation issues:" + validation.summary());
                 }
             }
@@ -252,8 +260,19 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
             }
 
             ArrayList<String> toExclude = new ArrayList<>();
-            if (!new File(new FilePathUtil().getPathJava(sc_id) + File.separator + "SketchApplication.java").exists()) {
-                toExclude.add("SketchApplication.java");
+            String applicationClass = new ProjectSettings(sc_id).getValue(
+                    ProjectSettings.SETTING_APPLICATION_CLASS, ".SketchApplication").trim();
+            if (applicationClass.isEmpty()) applicationClass = ".SketchApplication";
+            if (applicationClass.startsWith(".")) applicationClass = project_metadata.packageName + applicationClass;
+            else if (applicationClass.indexOf('.') < 0) applicationClass = project_metadata.packageName + "." + applicationClass;
+            int applicationClassSeparator = applicationClass.lastIndexOf('.');
+            String applicationClassName = applicationClass.substring(applicationClassSeparator + 1);
+            String applicationPackage = applicationClass.substring(0, applicationClassSeparator);
+            File generatedApplicationSource = new File(project_metadata.javaFilesPath + File.separator
+                    + applicationPackage.replace('.', File.separatorChar) + File.separator
+                    + applicationClassName + ".java");
+            if (!generatedApplicationSource.isFile()) {
+                toExclude.add(applicationClassName + ".java");
             }
             toExclude.add("DebugActivity.java");
 
@@ -261,6 +280,7 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
             project_metadata.e();
             runOnUiThread(() -> initializeAfterExportedSourceViews(exportedFilename));
         } catch (Exception e) {
+            CrashlyticsReporter.record(getApplicationContext(), e, "project_source_export", sc_id);
             runOnUiThread(() -> {
                 Log.e("ProjectExporter", "While trying to export project's sources: "
                         + e.getMessage(), e);
@@ -276,7 +296,7 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
         export_aab_button.setOnClickListener(view -> {
             MaterialAlertDialogBuilder confirmationDialog = new MaterialAlertDialogBuilder(this);
             confirmationDialog.setTitle("Important note");
-            confirmationDialog.setMessage("The generated .aab file must be signed.\nCopy your keystore to /Internal storage/sketchware/keystore/release_key.jks and enter the alias' password.");
+            confirmationDialog.setMessage("The generated .aab file must be signed with the custom release keystore selected in this project's Build Settings.");
             confirmationDialog.setIcon(R.drawable.ic_mtrl_info);
 
             confirmationDialog.setPositiveButton("Understood", (v, which) -> {
@@ -288,27 +308,60 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
     }
 
     private void showAabSigningDialog() {
+        if (!isSelectedCompilePlatformReady()) return;
+        KeystoreRepository.Entry releaseKeystore = getSelectedReleaseKeystore();
+        if (releaseKeystore == null) return;
+        ProjectSigningCredentialsStore.Credentials saved =
+                ProjectSigningCredentialsStore.get(this, sc_id, releaseKeystore.getId());
+        if (saved != null) {
+            startAabExport(releaseKeystore, saved.toSigningCredentials(releaseKeystore.getPath()));
+            return;
+        }
         GetKeyStoreCredentialsDialog credentialsDialog = new GetKeyStoreCredentialsDialog(this,
-                R.drawable.ic_mtrl_key, "Sign outputted AAB", "Fill in the keystore details to sign the AAB.");
+                R.drawable.ic_mtrl_key, "Sign outputted AAB", "Enter the credentials for " + releaseKeystore.getName() + ".",
+                releaseKeystore.getPath(), releaseKeystore.getAlias());
         credentialsDialog.setListener(credentials -> {
-            BuildingAsyncTask task = new BuildingAsyncTask(this, yq.ExportType.AAB);
-            task.enableAppBundleBuild();
-            if (credentials != null) {
-                if (credentials.isForSigningWithTestkey()) {
-                    task.setSignWithTestkey(true);
-                } else {
-                    task.configureResultJarSigning(
-                            wq.j(),
-                            credentials.getKeyStorePassword().toCharArray(),
-                            credentials.getKeyAlias(),
-                            credentials.getKeyPassword().toCharArray(),
-                            credentials.getSigningAlgorithm()
-                    );
-                }
-            }
-            task.execute();
+            saveSigningCredentials(releaseKeystore, credentials);
+            startAabExport(releaseKeystore, credentials);
         });
         credentialsDialog.show();
+    }
+
+    private void startAabExport(KeystoreRepository.Entry entry, GetKeyStoreCredentialsDialog.Credentials credentials) {
+        BuildingAsyncTask task = new BuildingAsyncTask(this, yq.ExportType.AAB);
+        task.enableAppBundleBuild();
+        task.configureResultJarSigning(
+                credentials.getKeyStorePath(),
+                credentials.getKeyStorePassword().toCharArray(),
+                credentials.getKeyAlias(),
+                credentials.getKeyPassword().toCharArray(),
+                credentials.getSigningAlgorithm()
+        );
+        task.execute();
+    }
+
+    private void saveSigningCredentials(KeystoreRepository.Entry entry, GetKeyStoreCredentialsDialog.Credentials credentials) {
+        try {
+            new KeystoreRepository(this).updateAlias(entry.getId(), credentials.getKeyAlias());
+            ProjectSigningCredentialsStore.save(this, sc_id, entry.getId(), credentials.getKeyAlias(),
+                    credentials.getKeyStorePassword(), credentials.getKeyPassword(), credentials.getSigningAlgorithm());
+        } catch (Exception credentialError) {
+            Log.w("AppExporter", "Could not save encrypted signing credentials", credentialError);
+        }
+    }
+
+    private KeystoreRepository.Entry getSelectedReleaseKeystore() {
+        BuildSettings settings = new BuildSettings(sc_id);
+        String entryId = settings.getValue(BuildSettings.SETTING_RELEASE_KEYSTORE_ID, "");
+        KeystoreRepository.Entry entry = new KeystoreRepository(this).findById(entryId);
+        if (entry != null && entry.getFile().isFile() && entry.getFile().length() > 0L) return entry;
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Release keystore required")
+                .setMessage("Select a custom keystore in this project's Build Settings before creating a signed APK or AAB. The default debug key cannot be used for Release mode.")
+                .setPositiveButton("OK", null)
+                .show();
+        return null;
     }
 
     /**
@@ -343,12 +396,7 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
         sign_apk_button.setOnClickListener(view -> {
             MaterialAlertDialogBuilder confirmationDialog = new MaterialAlertDialogBuilder(this);
             confirmationDialog.setTitle("Important note");
-            confirmationDialog.setMessage("""
-                    To sign an APK, you need a keystore. Use your already created one, and copy it to \
-                    /Internal storage/sketchware/keystore/release_key.jks and enter the alias's password.
-                    
-                    Note that this only signs your APK using signing scheme V1, to target Android 11+ for example, \
-                    use a 3rd-party tool (for now).""");
+            confirmationDialog.setMessage("Choose a custom release keystore in this project's Build Settings. You will be asked for its keystore and alias passwords before signing.\n\nThis export currently signs APKs using signing scheme V1.");
             confirmationDialog.setIcon(R.drawable.ic_mtrl_info);
 
             confirmationDialog.setPositiveButton("Understood", (v, which) -> {
@@ -359,37 +407,56 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
         });
     }
 
+    private boolean isSelectedCompilePlatformReady() {
+        int compileSdk = new ProjectSettings(sc_id).getCompileSdkVersion();
+        if (AndroidSdkPlatformManager.isPlatformInstalled(compileSdk)) return true;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Android SDK platform required")
+                .setMessage("Android API " + compileSdk + " is selected, but its platform is not installed. Download it from Build Tools before building this APK.")
+                .setPositiveButton("Open Build Tools", (dialog, which) ->
+                        startActivity(new Intent(this, BuildToolsActivity.class).putExtra("sc_id", getIntent().getStringExtra("sc_id"))))
+                .setNegativeButton("Cancel", null)
+                .show();
+        return false;
+    }
+
     private void showApkSigningDialog() {
+        if (!isSelectedCompilePlatformReady()) return;
+        KeystoreRepository.Entry releaseKeystore = getSelectedReleaseKeystore();
+        if (releaseKeystore == null) return;
+        ProjectSigningCredentialsStore.Credentials saved =
+                ProjectSigningCredentialsStore.get(this, sc_id, releaseKeystore.getId());
+        if (saved != null) {
+            startApkExport(releaseKeystore, saved.toSigningCredentials(releaseKeystore.getPath()));
+            return;
+        }
         GetKeyStoreCredentialsDialog credentialsDialog = new GetKeyStoreCredentialsDialog(this,
                 R.drawable.ic_mtrl_key,
                 "Sign an APK",
-                "Fill in the keystore details to sign the APK. " +
-                        "If you don't have a keystore, you can use a test key.");
+                "Enter the credentials for " + releaseKeystore.getName() + ".",
+                releaseKeystore.getPath(), releaseKeystore.getAlias());
         credentialsDialog.setListener(credentials -> {
-            sign_apk_button.setVisibility(View.GONE);
-            sign_apk_output_stage.setVisibility(View.GONE);
-            sign_apk_loading_anim.setVisibility(View.VISIBLE);
-            sign_apk_loading_anim.playAnimation();
-
-            BuildingAsyncTask task = new BuildingAsyncTask(this, yq.ExportType.SIGN_APP);
-            if (credentials != null) {
-                if (credentials.isForSigningWithTestkey()) {
-                    task.setSignWithTestkey(true);
-                } else {
-                    task.configureResultJarSigning(
-                            wq.j(),
-                            credentials.getKeyStorePassword().toCharArray(),
-                            credentials.getKeyAlias(),
-                            credentials.getKeyPassword().toCharArray(),
-                            credentials.getSigningAlgorithm()
-                    );
-                }
-            } else {
-                task.disableResultJarSigning();
-            }
-            task.execute();
+            saveSigningCredentials(releaseKeystore, credentials);
+            startApkExport(releaseKeystore, credentials);
         });
         credentialsDialog.show();
+    }
+
+    private void startApkExport(KeystoreRepository.Entry entry, GetKeyStoreCredentialsDialog.Credentials credentials) {
+        sign_apk_button.setVisibility(View.GONE);
+        sign_apk_output_stage.setVisibility(View.GONE);
+        sign_apk_loading_anim.setVisibility(View.VISIBLE);
+        sign_apk_loading_anim.playAnimation();
+
+        BuildingAsyncTask task = new BuildingAsyncTask(this, yq.ExportType.SIGN_APP);
+        task.configureResultJarSigning(
+                credentials.getKeyStorePath(),
+                credentials.getKeyStorePassword().toCharArray(),
+                credentials.getKeyAlias(),
+                credentials.getKeyPassword().toCharArray(),
+                credentials.getSigningAlgorithm()
+        );
+        task.execute();
     }
 
     private void initializeOutputDirectories() {
@@ -673,10 +740,10 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                         Security.addProvider(new BouncyCastleProvider());
                         CustomKeySigner.signZip(
                                 new ZipSigner(),
-                                wq.j(),
+                                signingKeystorePath,
                                 signingKeystorePassword,
                                 signingAliasName,
-                                signingKeystorePassword,
+                                signingAliasPassword,
                                 signingAlgorithm,
                                 builder.yq.unsignedAlignedApkPath,
                                 outputLocation
@@ -686,14 +753,19 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                     }
                 }
             } catch (Throwable throwable) {
-                if (throwable instanceof LoadKeystoreException &&
-                        "Incorrect password, or integrity check failed.".equals(throwable.getMessage())) {
-                    activity.get().runOnUiThread(() -> SketchwareUtil.showAnErrorOccurredDialog(activity.get(),
-                            "Either an incorrect password was entered, or your key store is corrupt."));
-                } else {
-                    Log.e("AppExporter", throwable.getMessage(), throwable);
-                    activity.get().runOnUiThread(() -> SketchwareUtil.showAnErrorOccurredDialog(activity.get(),
-                            Log.getStackTraceString(throwable)));
+                ExportProjectActivity currentActivity = activity.get();
+                CrashlyticsReporter.record(currentActivity == null ? null : currentActivity.getApplicationContext(),
+                        throwable, "project_signed_export", sc_id);
+                if (currentActivity != null) {
+                    if (throwable instanceof LoadKeystoreException &&
+                            "Incorrect password, or integrity check failed.".equals(throwable.getMessage())) {
+                        currentActivity.runOnUiThread(() -> SketchwareUtil.showAnErrorOccurredDialog(currentActivity,
+                                "Either an incorrect password was entered, or your key store is corrupt."));
+                    } else {
+                        Log.e("AppExporter", throwable.getMessage(), throwable);
+                        currentActivity.runOnUiThread(() -> SketchwareUtil.showAnErrorOccurredDialog(currentActivity,
+                                Log.getStackTraceString(throwable)));
+                    }
                 }
 
                 cancel(true);

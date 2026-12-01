@@ -17,7 +17,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -28,7 +30,7 @@ import pro.sketchware.utility.FileUtil;
 
 public class GradleManagerViewModel extends AndroidViewModel {
 
-    public enum Status {IDLE, SYNCED, STALE, SYNCING, FAILED, OFFLINE, INVALID}
+    public enum Status {ANALYZING, IDLE, SYNCED, STALE, SYNCING, FAILED, OFFLINE, INVALID}
 
     public static final class SyncUi {
         public final Status status;
@@ -50,12 +52,14 @@ public class GradleManagerViewModel extends AndroidViewModel {
     private static final Pattern AGP_PLUGIN = Pattern.compile("com\\.android\\.(?:application|library)['\"]\\)?\\s*version\\s*['\"]?([0-9][A-Za-z0-9.\\-]*)");
     private static final int MAX_LOG_CHARS = 200_000;
 
-    private final MutableLiveData<SyncUi> syncUi = new MutableLiveData<>();
+    private final MutableLiveData<SyncUi> syncUi = new MutableLiveData<>(
+            new SyncUi(Status.ANALYZING, "Checking project configuration and dependencies…", null, 0, 0));
     private final MutableLiveData<List<GradleSyncEngine.Row>> rows = new MutableLiveData<>(new ArrayList<>());
     private final MutableLiveData<String> log = new MutableLiveData<>("");
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean cancel = new AtomicBoolean(false);
+    private final AtomicLong reloadGeneration = new AtomicLong();
     private final StringBuilder logBuffer = new StringBuilder();
     private final List<GradleSyncEngine.Row> liveRows = new ArrayList<>();
     private String scId;
@@ -91,21 +95,38 @@ public class GradleManagerViewModel extends AndroidViewModel {
     }
 
     public void reload() {
-        if (running.get()) return;
-        executor.execute(() -> {
-            if (running.get()) return;
-            File dir = CustomGradleBuildManager.getDirectory(scId);
-            File app = new File(dir, CustomGradleBuildManager.FILE_APP_BUILD);
-            String content = app.isFile() ? FileUtil.readFile(app.getAbsolutePath()) : "";
-            List<GradleDependency> deps = new GradleParser().parseDependencyList(content);
-            List<GradleSyncEngine.Row> inspected = GradleSyncEngine.inspect(scId, deps);
-            synchronized (liveRows) {
-                liveRows.clear();
-                liveRows.addAll(inspected);
-            }
-            rows.postValue(new ArrayList<>(inspected));
-            syncUi.postValue(computeIdleStatus(dir, content, inspected));
-        });
+        if (scId == null || running.get()) return;
+        long generation = reloadGeneration.incrementAndGet();
+        syncUi.postValue(new SyncUi(Status.ANALYZING,
+                "Checking project configuration and dependencies…", null, 0, 0));
+        try {
+            executor.execute(() -> {
+                if (running.get() || generation != reloadGeneration.get()) return;
+                try {
+                    File dir = CustomGradleBuildManager.getDirectory(scId);
+                    File app = new File(dir, CustomGradleBuildManager.FILE_APP_BUILD);
+                    String content = app.isFile() ? FileUtil.readFile(app.getAbsolutePath()) : "";
+                    List<GradleDependency> deps = new GradleParser().parseDependencyList(content);
+                    List<GradleSyncEngine.Row> inspected = GradleSyncEngine.inspect(scId, deps);
+                    SyncUi status = computeIdleStatus(dir, content, inspected);
+                    if (generation != reloadGeneration.get()) return;
+                    synchronized (liveRows) {
+                        liveRows.clear();
+                        liveRows.addAll(inspected);
+                    }
+                    rows.postValue(new ArrayList<>(inspected));
+                    syncUi.postValue(status);
+                } catch (Exception e) {
+                    if (generation == reloadGeneration.get()) {
+                        syncUi.postValue(new SyncUi(Status.FAILED,
+                                e.getMessage() == null ? "Could not analyze Gradle files." : e.getMessage(),
+                                null, 0, 0));
+                    }
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+            syncUi.postValue(new SyncUi(Status.FAILED, "Gradle analysis is no longer available.", null, 0, 0));
+        }
     }
 
     private SyncUi computeIdleStatus(File dir, String appContent, List<GradleSyncEngine.Row> inspected) {

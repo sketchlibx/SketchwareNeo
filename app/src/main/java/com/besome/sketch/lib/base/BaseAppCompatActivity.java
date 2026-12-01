@@ -150,6 +150,21 @@ public abstract class BaseAppCompatActivity extends PaletteAwareAppCompatActivit
         Insetter.builder().padding(WindowInsetsCompat.Type.navigationBars()).applyToView(root);
     }
 
+    protected void applySystemBarInsets(android.view.View root) {
+        final int left = root.getPaddingLeft();
+        final int top = root.getPaddingTop();
+        final int right = root.getPaddingRight();
+        final int bottom = root.getPaddingBottom();
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
+            androidx.core.graphics.Insets systemBars = windowInsets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                            | androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(left + systemBars.left, top + systemBars.top, right + systemBars.right, bottom + systemBars.bottom);
+            return androidx.core.view.WindowInsetsCompat.CONSUMED;
+        });
+        androidx.core.view.ViewCompat.requestApplyInsets(root);
+    }
+
     protected void enableEdgeToEdgeNoContrast() {
         SystemBarStyle systemBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT);
         EdgeToEdge.enable(this, systemBarStyle);

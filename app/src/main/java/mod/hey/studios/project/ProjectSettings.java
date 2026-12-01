@@ -22,7 +22,6 @@ public class ProjectSettings {
 
     public static final String SETTING_MINIMUM_SDK_VERSION = "min_sdk";
     public static final String SETTING_TARGET_SDK_VERSION = "target_sdk";
-    // NEW: Added Compile SDK mapping constant
     public static final String SETTING_COMPILE_SDK_VERSION = "compile_sdk_version";
     
     public static final String SETTING_ENABLE_BRIDGELESS_THEMES = "enable_bridgeless_themes";
@@ -72,7 +71,6 @@ public class ProjectSettings {
         }
     }
 
-    // NEW: Method to retrieve the selected Compile SDK version, defaults to 34
     public int getCompileSdkVersion() {
         if (hashmap.containsKey(SETTING_COMPILE_SDK_VERSION)) {
             try {

@@ -392,11 +392,14 @@ public class JKS extends KeyStoreSpi
         DataInputStream din = new DataInputStream(new DigestInputStream(in, md));
         if (din.readInt() != MAGIC)
             throw new IOException("not a JavaKeyStore");
-        din.readInt();  // version no.
+        final int version = din.readInt();
+        if (version != 1 && version != 2) {
+            throw new LoadKeystoreException("Unsupported JKS version: " + version);
+        }
         final int n = din.readInt();
-        aliases.ensureCapacity(n);
-        if (n < 0)
+        if (n < 0 || n > 100000)
             throw new LoadKeystoreException("Malformed key store");
+        aliases.ensureCapacity(n);
         for (int i = 0; i < n; i++)
         {
             int type = din.readInt();
@@ -407,18 +410,21 @@ public class JKS extends KeyStoreSpi
             {
                 case PRIVATE_KEY:
                     int len = din.readInt();
+                    if (len < 0 || len > 16 * 1024 * 1024) {
+                        throw new LoadKeystoreException("Malformed key store");
+                    }
                     byte[] encoded = new byte[len];
-                    din.read(encoded);
+                    din.readFully(encoded);
                     privateKeys.put(alias, encoded);
                     int count = din.readInt();
                     Certificate[] chain = new Certificate[count];
                     for (int j = 0; j < count; j++)
-                        chain[j] = readCert(din);
+                        chain[j] = readCert(din, version);
                     certChains.put(alias, chain);
                     break;
 
                 case TRUSTED_CERT:
-                    trustedCerts.put(alias, readCert(din));
+                    trustedCerts.put(alias, readCert(din, version));
                     break;
 
                 default:
@@ -429,7 +435,7 @@ public class JKS extends KeyStoreSpi
         if (passwd != null) {
             byte[] computedHash = md.digest();
             byte[] storedHash = new byte[20];
-            din.read(storedHash);
+            din.readFully(storedHash);
             if (!MessageDigest.isEqual(storedHash, computedHash)) {
                 throw new LoadKeystoreException("Incorrect password, or integrity check failed.");
             }
@@ -439,13 +445,17 @@ public class JKS extends KeyStoreSpi
     // Own methods.
     // ------------------------------------------------------------------------
 
-    private static Certificate readCert(DataInputStream in)
+    private static Certificate readCert(DataInputStream in, int version)
         throws IOException, CertificateException, NoSuchAlgorithmException
     {
-        String type = in.readUTF();
+        // JKS v1 predates the certificate-type field and stores X.509 certificates only.
+        String type = version >= 2 ? in.readUTF() : "X.509";
         int len = in.readInt();
+        if (len < 0 || len > 16 * 1024 * 1024) {
+            throw new IOException("Malformed certificate in key store");
+        }
         byte[] encoded = new byte[len];
-        in.read(encoded);
+        in.readFully(encoded);
         CertificateFactory factory = CertificateFactory.getInstance(type);
         return factory.generateCertificate(new ByteArrayInputStream(encoded));
     }

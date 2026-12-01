@@ -37,6 +37,7 @@ public class Jx {
     private final ProjectSettings settings;
     private final PermissionManager permissionManager;
     private final String packageName;
+    private final String screenPackageName;
     private final ProjectFileBean projectFileBean;
     private final eC projectDataManager;
     private final jq buildConfig;
@@ -62,6 +63,8 @@ public class Jx {
 
     public Jx(jq jqVar, ProjectFileBean projectFileBean, eC eCVar) {
         packageName = jqVar.packageName;
+        String customPackage = projectFileBean.packageNameOverride == null ? "" : projectFileBean.packageNameOverride.trim();
+        screenPackageName = customPackage.isEmpty() ? packageName : customPackage;
         this.projectFileBean = projectFileBean;
         projectDataManager = eCVar;
         buildConfig = jqVar;
@@ -157,10 +160,21 @@ public class Jx {
         addRequestCodeConstants();
         addImportsForBlocks();
         addLocalLibraryImports();
+        if (!isFragment && projectFileBean.edgeToEdge) {
+            addImport("androidx.activity.EdgeToEdge");
+        }
 
         StringBuilder sb = new StringBuilder(8192);
-        sb.append("package ").append(packageName).append(";").append(EOL)
+        sb.append("package ").append(screenPackageName).append(";").append(EOL)
                 .append(EOL);
+        if (!screenPackageName.equals(packageName)) {
+            addImport(packageName + ".R");
+            // These project utility classes are generated in the application's root package.
+            // Custom-package screens must import them explicitly instead of relying on the
+            // package-local default that ordinary Sketchware screens inherit.
+            addImport(packageName + ".SketchwareUtil");
+            addImport(packageName + ".FileUtil");
+        }
         if (projectFileBean.getActivityName().equals("MainActivity")) {
             sb.append(getLauncherActivity(packageName));
         }
@@ -384,6 +398,9 @@ public class Jx {
             sb.append("@Override").append(EOL);
             sb.append("protected void onCreate(Bundle _savedInstanceState) {").append(EOL);
             sb.append("super.onCreate(_savedInstanceState);").append(EOL);
+            if (projectFileBean.edgeToEdge) {
+                sb.append(getEdgeToEdgeWindowSetupCode());
+            }
 
             if (isViewBindingEnabled) {
                 sb.append("binding = ").append(bindingName).append(".inflate(getLayoutInflater());").append(EOL);
@@ -747,6 +764,10 @@ public class Jx {
                 "public int getDisplayHeightPixels() {" + EOL +
                 "return getResources().getDisplayMetrics().heightPixels;" + EOL +
                 "}" + EOL;
+    }
+
+    private String getEdgeToEdgeWindowSetupCode() {
+        return "EdgeToEdge.enable(this);" + EOL;
     }
 
     private void addImport(String classToImport) {

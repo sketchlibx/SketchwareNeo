@@ -50,13 +50,36 @@
                     android:orientation="horizontal"
                     android:paddingEnd="8dp">
 
-                    <ImageButton
-                        android:id="@+id/btn_toolbar_notification"
+                    <FrameLayout
                         android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:src="@drawable/ic_mtrl_bell"
-                        app:tint="?attr/colorOnSurfaceVariant" />
+                        android:layout_height="48dp">
+
+                        <ImageButton
+                            android:id="@+id/btn_toolbar_notification"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="Build activity"
+                            android:src="@drawable/ic_mtrl_bell"
+                            app:tint="?attr/colorOnSurfaceVariant" />
+
+                        <TextView
+                            android:id="@+id/build_notification_dot"
+                            android:layout_width="wrap_content"
+                            android:layout_height="18dp"
+                            android:minWidth="18dp"
+                            android:gravity="center"
+                            android:paddingStart="4dp"
+                            android:paddingEnd="4dp"
+                            android:layout_gravity="top|end"
+                            android:layout_marginTop="5dp"
+                            android:layout_marginEnd="4dp"
+                            android:background="@drawable/bg_status_error_dot"
+                            android:textColor="@android:color/white"
+                            android:textSize="10sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </FrameLayout>
 
                     <ImageButton
                         android:id="@+id/btn_toolbar_settings"

@@ -76,12 +76,23 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_cancel"
-                style="?attr/materialIconButtonFilledTonalStyle"
+                style="?attr/materialButtonTonalStyle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="4dp"
                 android:layout_weight="1"
                 android:text="@string/cancel"
+                android:textSize="@dimen/text_size_button_material"
+                app:cornerRadius="15dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_export_selected"
+                style="?attr/materialButtonTonalStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="4dp"
+                android:layout_weight="1"
+                android:text="Export selected"
                 android:textSize="@dimen/text_size_button_material"
                 app:cornerRadius="15dp" />
 

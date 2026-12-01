@@ -95,6 +95,7 @@ import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import mod.hey.studios.project.ProjectSettings;
+import mod.hey.studios.code.LinePreview;
 import mod.hey.studios.code.SrcCodeEditor;
 import mod.hey.studios.code.settings.CodeHighlightingSettingsActivity;
 import mod.hey.studios.ide.diagnostics.Diagnostic;
@@ -285,6 +286,22 @@ public class ViewCodeEditorActivity extends BaseAppCompatActivity {
         }
 
         if (binding.navViewExplorer != null) UI.addSystemWindowInsetToPadding(binding.navViewExplorer, true, true, true, true);
+        goToRequestedLine(getIntent().getIntExtra("go_to_line", 0), 0);
+    }
+
+    private void goToRequestedLine(int requestedLine, int attempt) {
+        if (requestedLine <= 0 || attempt > 10) return;
+        binding.getRoot().postDelayed(() -> {
+            if (isFinishing() || editor == null) return;
+            Content text = editor.getText();
+            if (text == null || text.getLineCount() < requestedLine) {
+                goToRequestedLine(requestedLine, attempt + 1);
+                return;
+            }
+            int target = requestedLine - 1;
+            editor.setSelectionRegion(target, 0, target, text.getLineString(target).length());
+            editor.jumpToLine(target);
+        }, 150);
     }
 
     private void syncStatusBarColor() {
@@ -308,6 +325,10 @@ public class ViewCodeEditorActivity extends BaseAppCompatActivity {
             int line = cursor.getRightLine() + 1;
             int column = cursor.getRightColumn() + 1;
             binding.tvCursorPos.setText("Ln " + line + ", Col " + column);
+            if (binding.linePreview != null) {
+                String lineText = editor.getText().getLineString(line - 1);
+                LinePreview.apply(binding.linePreview, LinePreview.resolve(this, sc_id, lineText));
+            }
         } catch (Exception ignored) { }
     }
 
@@ -2064,15 +2085,6 @@ public class ViewCodeEditorActivity extends BaseAppCompatActivity {
         saveItem.setIcon(mutableIcon(R.drawable.ic_mtrl_save));
         saveItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
 
-        if (canFormatLayoutTools()) {
-            MenuItem designItem = menu.add(Menu.NONE, 18, Menu.NONE, "Design");
-            designItem.setIcon(mutableIcon(R.drawable.ic_mtrl_design));
-            designItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
-            MenuItem previewItem = menu.add(Menu.NONE, 17, Menu.NONE, "Preview");
-            previewItem.setIcon(mutableIcon(R.drawable.ic_mtrl_preview));
-            previewItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
-        }
-
         MenuItem moreItem = menu.add(Menu.NONE, 16, Menu.NONE, "More options");
         moreItem.setIcon(mutableIcon(R.drawable.ic_mtrl_more_vertical));
         moreItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
@@ -2199,10 +2211,11 @@ public class ViewCodeEditorActivity extends BaseAppCompatActivity {
             }
             case 16 -> {
                 if (!canFormatLayoutTools()) return true;
-                Intent intent = new Intent(this, XmlLayoutStructureActivity.class);
+                Intent intent = new Intent(this, pro.sketchware.activities.preview.XmlBlueprintActivity.class);
+                intent.putExtras(getIntent());
                 intent.putExtra("sc_id", sc_id);
                 intent.putExtra("xml", editor.getText().toString());
-                intent.putExtra("file_name", activeTab.title);
+                intent.putExtra("title", activeTab.title);
                 startActivity(intent);
                 return true;
             }

@@ -1,5 +1,8 @@
 package neo.sketchware.ai.providers;
 
+import android.content.Context;
+import java.util.Collections;
+import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -12,6 +15,8 @@ import android.os.Handler;
 import android.os.Looper;
 
 import neo.sketchware.ai.AiHttpUtil;
+import neo.sketchware.ai.AiImageAttachment;
+import neo.sketchware.ai.AiImagePayloads;
 import neo.sketchware.ai.AiModelConfig;
 import neo.sketchware.ai.AiProvider;
 import neo.sketchware.ai.AiResponseCallback;
@@ -36,8 +41,21 @@ public class ClaudeProvider implements AiProvider {
         return false;
     }
 
+    @Override public boolean supportsImages() { return true; }
+
+    @Override
+    public void sendRequest(Context context, AiModelConfig config, String systemPrompt, String userPrompt,
+                            List<AiImageAttachment> images, AiResponseCallback callback) {
+        send(config, systemPrompt, userPrompt, images, callback);
+    }
+
     @Override
     public void sendRequest(AiModelConfig config, String systemPrompt, String userPrompt, AiResponseCallback callback) {
+        send(config, systemPrompt, userPrompt, Collections.emptyList(), callback);
+    }
+
+    private void send(AiModelConfig config, String systemPrompt, String userPrompt,
+                      List<AiImageAttachment> images, AiResponseCallback callback) {
         EXECUTOR.execute(() -> {
             try {
                 if (config == null) throw new IllegalArgumentException("No Claude agent selected.");
@@ -45,7 +63,7 @@ public class ClaudeProvider implements AiProvider {
                 if (config.modelName == null || config.modelName.trim().isEmpty()) throw new IllegalArgumentException("Claude model ID is empty. Enter a model ID supported by your API account.");
                 JSONObject userMessage = new JSONObject();
                 userMessage.put("role", "user");
-                userMessage.put("content", userPrompt);
+                userMessage.put("content", AiImagePayloads.claudeContent(userPrompt, images));
 
                 JSONArray messages = new JSONArray();
                 messages.put(userMessage);

@@ -23,6 +23,7 @@ import androidx.annotation.IdRes;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.ActionBarDrawerToggle;
 import androidx.core.app.ActivityCompat;
+import androidx.core.view.GravityCompat;
 import androidx.core.splashscreen.SplashScreen;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
@@ -30,6 +31,8 @@ import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
 
 import com.besome.sketch.lib.base.BasePermissionAppCompatActivity;
+import com.besome.sketch.design.DesignActivity;
+import com.besome.sketch.projects.MyProjectSettingActivity;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.firebase.FirebaseApp;
@@ -42,6 +45,7 @@ import java.io.IOException;
 import a.a.a.DB;
 import a.a.a.GB;
 import mod.hilal.saif.activities.tools.AppSettings;
+import mod.hey.studios.project.ProjectTracker;
 import mod.hey.studios.project.backup.BackupFactory;
 import mod.hey.studios.project.backup.BackupRestoreManager;
 import mod.hey.studios.util.Helper;
@@ -56,11 +60,15 @@ import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.UI;
 import com.besome.sketch.MainDrawer;
+import pro.sketchware.activities.main.fragments.ai.AiFragment;
+import pro.sketchware.activities.build.BuildActivity;
+import pro.sketchware.build.BuildHistoryStore;
 
 public class MainActivity extends BasePermissionAppCompatActivity {
     private static final String PROJECTS_FRAGMENT_TAG = "projects_fragment";
     private static final String PROJECTS_STORE_FRAGMENT_TAG = "projects_store_fragment";
     private static final String TEMPLATES_FRAGMENT_TAG = "templates_fragment";
+    private static final String AI_FRAGMENT_TAG = "ai_fragment";
     private ActionBarDrawerToggle drawerToggle;
     private DB u;
     private Snackbar storageAccessDenied;
@@ -76,8 +84,8 @@ public class MainActivity extends BasePermissionAppCompatActivity {
     private ProjectsFragment projectsFragment;
     private ProjectsStoreFragment projectsStoreFragment;
     private TemplatesFragment templatesFragment;
+    private AiFragment aiFragment;
     private Fragment activeFragment;
-    private boolean onboardingLaunchHandled;
     @IdRes
     private int currentNavItemId = R.id.item_projects;
 
@@ -157,6 +165,14 @@ public class MainActivity extends BasePermissionAppCompatActivity {
     public void onCreate(Bundle savedInstanceState) {
         SplashScreen.installSplashScreen(this);
         super.onCreate(savedInstanceState);
+        if (savedInstanceState == null
+                && !getSharedPreferences("onboarding", MODE_PRIVATE).getBoolean("completed", false)) {
+            Intent onboarding = new Intent(this, OnboardingActivity.class);
+            onboarding.putExtra(OnboardingActivity.EXTRA_MAIN_INTENT, getIntent());
+            startActivity(onboarding);
+            finish();
+            return;
+        }
         enableEdgeToEdgeNoContrast();
 
         binding = MainBinding.inflate(getLayoutInflater());
@@ -212,9 +228,19 @@ public class MainActivity extends BasePermissionAppCompatActivity {
             public void onDrawerStateChanged(int newState) {}
         });
 
+        binding.btnToolbarNotification.setOnClickListener(v ->
+                startActivity(new Intent(MainActivity.this, BuildActivity.class)));
+        updateBuildNotificationBadge();
+
         ImageButton btnSettings = findViewById(R.id.btn_toolbar_settings);
         if (btnSettings != null) {
-            btnSettings.setOnClickListener(v -> startActivity(new Intent(MainActivity.this, AppSettings.class)));
+            btnSettings.setOnClickListener(v -> {
+                if (currentNavItemId == R.id.item_ai) {
+                    startActivity(new Intent(MainActivity.this, neo.sketchware.ai.AiAgentSettingsActivity.class));
+                } else {
+                    startActivity(new Intent(MainActivity.this, AppSettings.class));
+                }
+            });
         }
 
         boolean hasStorageAccess = isStoragePermissionGranted();
@@ -267,6 +293,9 @@ public class MainActivity extends BasePermissionAppCompatActivity {
             } else if (id == R.id.item_templates) {
                 navigateToTemplatesFragment();
                 return true;
+            } else if (id == R.id.item_ai) {
+                navigateToAiFragment();
+                return true;
             }
             return false;
         });
@@ -275,6 +304,7 @@ public class MainActivity extends BasePermissionAppCompatActivity {
             projectsFragment = (ProjectsFragment) getSupportFragmentManager().findFragmentByTag(PROJECTS_FRAGMENT_TAG);
             projectsStoreFragment = (ProjectsStoreFragment) getSupportFragmentManager().findFragmentByTag(PROJECTS_STORE_FRAGMENT_TAG);
             templatesFragment = (TemplatesFragment) getSupportFragmentManager().findFragmentByTag(TEMPLATES_FRAGMENT_TAG);
+            aiFragment = (AiFragment) getSupportFragmentManager().findFragmentByTag(AI_FRAGMENT_TAG);
             currentNavItemId = savedInstanceState.getInt("selected_tab_id");
             Fragment current = getFragmentForNavId(currentNavItemId);
             if (current instanceof ProjectsFragment) {
@@ -283,6 +313,8 @@ public class MainActivity extends BasePermissionAppCompatActivity {
                 navigateToSketchubFragment();
             } else if (current instanceof TemplatesFragment) {
                 navigateToTemplatesFragment();
+            } else if (current instanceof AiFragment) {
+                navigateToAiFragment();
             }
             return;
         }
@@ -290,10 +322,19 @@ public class MainActivity extends BasePermissionAppCompatActivity {
         navigateToProjectsFragment();
     }
 
+    private String tagForNavId(int navItemId) {
+        if (navItemId == R.id.item_projects) return PROJECTS_FRAGMENT_TAG;
+        if (navItemId == R.id.item_sketchub) return PROJECTS_STORE_FRAGMENT_TAG;
+        if (navItemId == R.id.item_templates) return TEMPLATES_FRAGMENT_TAG;
+        if (navItemId == R.id.item_ai) return AI_FRAGMENT_TAG;
+        return PROJECTS_FRAGMENT_TAG;
+    }
+
     private Fragment getFragmentForNavId(int navItemId) {
         if (navItemId == R.id.item_projects) return projectsFragment;
         if (navItemId == R.id.item_sketchub) return projectsStoreFragment;
         if (navItemId == R.id.item_templates) return templatesFragment;
+        if (navItemId == R.id.item_ai) return aiFragment;
         throw new IllegalArgumentException();
     }
 
@@ -304,52 +345,102 @@ public class MainActivity extends BasePermissionAppCompatActivity {
     }
 
     private void navigateToProjectsFragment() {
-        if (projectsFragment == null) projectsFragment = new ProjectsFragment();
-        boolean shouldShow = true;
-        FragmentManager fm = getSupportFragmentManager();
-        FragmentTransaction transaction = fm.beginTransaction();
-        
-        if (activeFragment != null) transaction.hide(activeFragment);
-        if (fm.findFragmentByTag(PROJECTS_FRAGMENT_TAG) == null) {
-            shouldShow = false;
-            transaction.add(binding.container.getId(), projectsFragment, PROJECTS_FRAGMENT_TAG);
-        }
-        if (shouldShow) transaction.show(projectsFragment);
-        transaction.commit();
-
-        activeFragment = projectsFragment;
-        currentNavItemId = R.id.item_projects;
+        Fragment shown = navigateToFragment(PROJECTS_FRAGMENT_TAG,
+                projectsFragment == null ? new ProjectsFragment() : projectsFragment, R.id.item_projects);
+        if (shown instanceof ProjectsFragment) projectsFragment = (ProjectsFragment) shown;
     }
 
     private void navigateToSketchubFragment() {
-        if (projectsStoreFragment == null) projectsStoreFragment = new ProjectsStoreFragment();
-        boolean shouldShow = true;
-        FragmentManager fm = getSupportFragmentManager();
-        FragmentTransaction transaction = fm.beginTransaction();
-        
-        if (activeFragment != null) transaction.hide(activeFragment);
-        if (fm.findFragmentByTag(PROJECTS_STORE_FRAGMENT_TAG) == null) {
-            shouldShow = false;
-            transaction.add(binding.container.getId(), projectsStoreFragment, PROJECTS_STORE_FRAGMENT_TAG);
-        }
-        if (shouldShow) transaction.show(projectsStoreFragment);
-        transaction.commit();
-
-        activeFragment = projectsStoreFragment;
-        currentNavItemId = R.id.item_sketchub;
+        Fragment shown = navigateToFragment(PROJECTS_STORE_FRAGMENT_TAG,
+                projectsStoreFragment == null ? new ProjectsStoreFragment() : projectsStoreFragment, R.id.item_sketchub);
+        if (shown instanceof ProjectsStoreFragment) projectsStoreFragment = (ProjectsStoreFragment) shown;
     }
 
     private void navigateToTemplatesFragment() {
-        if (templatesFragment == null) templatesFragment = new TemplatesFragment();
+        Fragment shown = navigateToFragment(TEMPLATES_FRAGMENT_TAG,
+                templatesFragment == null ? new TemplatesFragment() : templatesFragment, R.id.item_templates);
+        if (shown instanceof TemplatesFragment) templatesFragment = (TemplatesFragment) shown;
+    }
+
+    private void navigateToAiFragment() {
+        Fragment shown = navigateToFragment(AI_FRAGMENT_TAG,
+                aiFragment == null ? new AiFragment() : aiFragment, R.id.item_ai);
+        if (shown instanceof AiFragment) aiFragment = (AiFragment) shown;
+    }
+
+    /**
+     * Performs a single synchronous navigation transaction. This prevents rapid tab taps from
+     * queuing duplicate add() operations for the same Fragment while an earlier commit is pending.
+     */
+    @NonNull
+    private Fragment navigateToFragment(@NonNull String tag, @NonNull Fragment candidate, int navItemId) {
         FragmentManager fm = getSupportFragmentManager();
-        FragmentTransaction transaction = fm.beginTransaction();
-        if (activeFragment != null) transaction.hide(activeFragment);
-        boolean shouldShow = fm.findFragmentByTag(TEMPLATES_FRAGMENT_TAG) != null;
-        if (!shouldShow) transaction.add(binding.container.getId(), templatesFragment, TEMPLATES_FRAGMENT_TAG);
-        else transaction.show(templatesFragment);
-        transaction.commit();
-        activeFragment = templatesFragment;
-        currentNavItemId = R.id.item_templates;
+        if (fm.isStateSaved()) return candidate;
+
+        fm.executePendingTransactions();
+        Fragment target = fm.findFragmentByTag(tag);
+        if (target == null) target = candidate;
+
+        // A fragment restored by FragmentManager must always win over a stale cached field.
+        if (target.isAdded() && target.getTag() != null && !tag.equals(target.getTag())) {
+            Fragment tagged = fm.findFragmentByTag(target.getTag());
+            if (tagged != null) target = tagged;
+        }
+
+        FragmentTransaction transaction = fm.beginTransaction().setReorderingAllowed(true);
+        int containerId = binding.container.getId();
+        for (Fragment fragment : fm.getFragments()) {
+            if (fragment != null && fragment.isAdded() && fragment.getId() == containerId && fragment != target
+                    && !fragment.isHidden()) {
+                transaction.hide(fragment);
+            }
+        }
+        if (!target.isAdded()) {
+            transaction.add(containerId, target, tag);
+        } else if (target.isDetached()) {
+            transaction.attach(target);
+            transaction.show(target);
+        } else {
+            transaction.show(target);
+        }
+        transaction.setPrimaryNavigationFragment(target);
+        transaction.commitNow();
+
+        activeFragment = target;
+        currentNavItemId = navItemId;
+        return target;
+    }
+
+    /** Opens a project generated from the AI tab in the regular Sketchware editor. */
+    public void openProject(String scId) {
+        Intent intent = new Intent(this, DesignActivity.class);
+        ProjectTracker.setScId(scId);
+        intent.putExtra("sc_id", scId);
+        intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(intent);
+    }
+
+    /** Opens project details for a project generated or updated by the AI tab. */
+    public void editProject(String scId) {
+        Intent intent = new Intent(this, MyProjectSettingActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        intent.putExtra("sc_id", scId);
+        intent.putExtra("is_update", true);
+        if (projectsFragment != null) {
+            projectsFragment.openProjectSettings.launch(intent);
+        } else {
+            startActivity(intent);
+        }
+    }
+
+    public void openDrawer() {
+        binding.drawerLayout.openDrawer(GravityCompat.START);
+    }
+
+    public void refreshProjects() {
+        if (projectsFragment != null) {
+            projectsFragment.refreshProjectsList();
+        }
     }
 
     @Override
@@ -369,13 +460,23 @@ public class MainActivity extends BasePermissionAppCompatActivity {
     @Override
     public void onResume() {
         super.onResume();
-
-        if (!onboardingLaunchHandled && isStoragePermissionGranted()
-                && !getSharedPreferences("onboarding", MODE_PRIVATE).getBoolean("completed", false)) {
-            onboardingLaunchHandled = true;
-            startActivity(new Intent(this, OnboardingActivity.class));
+        updateBuildNotificationBadge();
+        if (binding != null && !getSupportFragmentManager().isStateSaved()) {
+            Fragment selected = getSupportFragmentManager().findFragmentByTag(tagForNavId(currentNavItemId));
+            if (selected == null || selected != activeFragment || selected.isHidden()) {
+                // R.id values are not compile-time constants with non-final resource IDs.
+                // Keep this as an if/else chain instead of a switch statement.
+                if (currentNavItemId == R.id.item_sketchub) {
+                    navigateToSketchubFragment();
+                } else if (currentNavItemId == R.id.item_templates) {
+                    navigateToTemplatesFragment();
+                } else if (currentNavItemId == R.id.item_ai) {
+                    navigateToAiFragment();
+                } else {
+                    navigateToProjectsFragment();
+                }
+            }
         }
-
         if (binding.leftDrawer != null) {
             ((MainDrawer) binding.leftDrawer).refreshProfile();
         }
@@ -462,4 +563,11 @@ public class MainActivity extends BasePermissionAppCompatActivity {
             storageAccessDenied.show();
         }
     }
+    private void updateBuildNotificationBadge() {
+        if (binding == null) return;
+        int count = BuildHistoryStore.getUnreadFailureProjectCount(this);
+        binding.buildNotificationDot.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
+        if (count > 0) binding.buildNotificationDot.setText(count > 99 ? "99+" : String.valueOf(count));
+    }
+
 }

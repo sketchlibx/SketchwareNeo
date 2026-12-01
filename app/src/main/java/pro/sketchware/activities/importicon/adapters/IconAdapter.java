@@ -14,7 +14,9 @@ import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.io.File;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 
 import pro.sketchware.R;
@@ -27,7 +29,7 @@ public class IconAdapter extends ListAdapter<Pair<String, String>, IconAdapter.V
     private static final DiffUtil.ItemCallback<Pair<String, String>> DIFF_CALLBACK = new DiffUtil.ItemCallback<>() {
         @Override
         public boolean areItemsTheSame(@NonNull Pair<String, String> oldItem, @NonNull Pair<String, String> newItem) {
-            return oldItem.first.equals(newItem.first);
+            return oldItem.second.equals(newItem.second);
         }
 
         @Override
@@ -41,7 +43,7 @@ public class IconAdapter extends ListAdapter<Pair<String, String>, IconAdapter.V
     private String selected_icon_type;
     private int selected_color;
 
-    private final Set<Integer> selectedItems = new HashSet<>();
+    private final Map<String, Pair<String, String>> selectedItems = new LinkedHashMap<>();
     private boolean isSelectionMode = false;
 
     public IconAdapter(Context context, String selected_icon_type, int selected_color, OnIconSelectedListener listener) {
@@ -73,23 +75,21 @@ public class IconAdapter extends ListAdapter<Pair<String, String>, IconAdapter.V
     }
 
     public void toggleSelection(int position) {
-        if (selectedItems.contains(position)) {
-            selectedItems.remove(position);
+        if (position < 0 || position >= getCurrentList().size()) return;
+        Pair<String, String> item = getItem(position);
+        String stableKey = item.second;
+        if (selectedItems.containsKey(stableKey)) {
+            selectedItems.remove(stableKey);
         } else {
-            selectedItems.add(position);
+            selectedItems.put(stableKey, item);
         }
         notifyItemChanged(position);
-        
-        if (selectedItems.isEmpty()) {
-            setSelectionMode(false);
-        }
-        if (listener != null) {
-            listener.onSelectionChanged(selectedItems.size());
-        }
+        if (selectedItems.isEmpty()) setSelectionMode(false);
+        if (listener != null) listener.onSelectionChanged(selectedItems.size());
     }
 
-    public Set<Integer> getSelectedItems() {
-        return selectedItems;
+    public Set<Pair<String, String>> getSelectedItems() {
+        return new LinkedHashSet<>(selectedItems.values());
     }
 
     public void clearSelection() {
@@ -109,7 +109,7 @@ public class IconAdapter extends ListAdapter<Pair<String, String>, IconAdapter.V
         com.google.android.material.card.MaterialCardView card = (com.google.android.material.card.MaterialCardView) holder.itemBinding.getRoot();
         Context ctx = card.getContext();
 
-        if (selectedItems.contains(position)) {
+        if (selectedItems.containsKey(getItem(position).second)) {
             card.setCardBackgroundColor(ThemeUtils.getColor(ctx, R.attr.colorSecondaryContainer));
             card.setStrokeColor(ThemeUtils.getColor(ctx, R.attr.colorPrimary));
             card.setStrokeWidth(SketchwareUtil.dpToPx(2));
@@ -143,7 +143,7 @@ public class IconAdapter extends ListAdapter<Pair<String, String>, IconAdapter.V
             itemBinding = binding;
             
             binding.getRoot().setOnClickListener(v -> {
-                int position = getLayoutPosition();
+                int position = getBindingAdapterPosition();
                 if (position == RecyclerView.NO_POSITION) return;
                 
                 if (isSelectionMode) {
@@ -154,7 +154,7 @@ public class IconAdapter extends ListAdapter<Pair<String, String>, IconAdapter.V
             });
 
             binding.getRoot().setOnLongClickListener(v -> {
-                int position = getLayoutPosition();
+                int position = getBindingAdapterPosition();
                 if (position == RecyclerView.NO_POSITION) return true;
 
                 if (!isSelectionMode) {

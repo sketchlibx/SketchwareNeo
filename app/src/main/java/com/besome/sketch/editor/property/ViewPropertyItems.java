@@ -12,7 +12,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.view.LayoutInflater;
-import android.view.View;
 
 import com.besome.sketch.beans.BlockBean;
 import com.besome.sketch.beans.EventBean;
@@ -115,9 +114,9 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
             case "property_layout_gravity" -> b(property, bean.layout.layoutGravity);
             case "property_weight" -> b(property, String.valueOf(bean.layout.weight));
             case "property_text" -> b(property, bean.text.text);
-            
+
             case "property_text_size" -> b(property, String.valueOf(bean.text.textSize));
-            
+
             case "property_text_style" -> c(property, bean.text.textType);
             case "property_text_color" -> r(property, bean.text.resTextColor, bean.text.textColor);
             case "property_hint" -> b(property, bean.text.hint);
@@ -159,6 +158,12 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
             case "property_material_icon" -> b(property, getInjectedAttr(bean, "app:icon"));
             case "property_material_icon_size" -> b(property, getInjectedAttr(bean, "app:iconSize"));
             case "property_material_corner_radius" -> b(property, getInjectedAttr(bean, "app:cornerRadius"));
+            case "property_material_switch_thumb_icon" -> b(property, getInjectedAttr(bean, "app:thumbIcon"), true);
+            case "property_material_switch_thumb_tint" -> b(property, getInjectedAttr(bean, "app:thumbTint"));
+            case "property_material_switch_thumb_icon_tint" -> b(property, getInjectedAttr(bean, "app:thumbIconTint"));
+            case "property_material_switch_track_tint" -> b(property, getInjectedAttr(bean, "app:trackTint"));
+            case "property_material_switch_track_decoration_tint" -> b(property, getInjectedAttr(bean, "app:trackDecorationTint"));
+            case "property_material_switch_use_theme_colors" -> e(property, "true".equalsIgnoreCase(getInjectedAttrOrDefault(bean, "app:useMaterialThemeColors", "true")) ? 1 : 0);
             case "property_material_slider_style" -> c(property, getInjectedAttrOrDefault(bean, "style", "default"));
             case "property_material_slider_value_from" -> b(property, getInjectedAttrOrDefault(bean, "android:valueFrom", "0"));
             case "property_material_slider_value_to" -> b(property, getInjectedAttrOrDefault(bean, "android:valueTo", "100"));
@@ -184,7 +189,7 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
             case "property_collapsing_parallax_multiplier" -> b(property,
                     bean.parentAttributes == null ? "0.5" : bean.parentAttributes.getOrDefault("app:layout_collapseParallaxMultiplier", "0.5"));
             case "property_indeterminate" -> d(property, bean.indeterminate);
-            case "property_inject" -> b(property, bean.inject);
+            case "property_inject" -> b(property, getCustomInjectString(bean));
             case "property_convert" -> b(property, bean.convert, String.valueOf(bean.type));
         }
     }
@@ -575,6 +580,11 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
                 || name.equals("ExtendedFloatingActionButton");
     }
 
+    private boolean isMaterialSwitch(ViewBean bean) {
+        return bean != null && bean.convert != null
+                && bean.convert.substring(bean.convert.lastIndexOf('.') + 1).equals("MaterialSwitch");
+    }
+
     private boolean isMaterialProgressIndicator(ViewBean bean) {
         if (bean == null || bean.convert == null) return false;
         String name = bean.convert.substring(bean.convert.lastIndexOf('.') + 1);
@@ -626,6 +636,23 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
         return value == null || value.isEmpty() ? fallback : value;
     }
 
+    private boolean isLottieAnimationView(ViewBean bean) {
+        return bean != null && bean.convert != null
+                && bean.convert.contains("com.airbnb.lottie.LottieAnimationView");
+    }
+
+    private void addLottieFileProperty(ViewBean bean) {
+        PropertyLottieFileItem item = (PropertyLottieFileItem) f.get("property_lottie_file");
+        if (item == null) {
+            item = new PropertyLottieFileItem(getContext(), getOrientation() == LinearLayout.VERTICAL, sc_id);
+            item.setTag("property_lottie_file");
+            item.setOnPropertyValueChangeListener(this);
+            f.put("property_lottie_file", item);
+        }
+        item.setValue(getInjectedAttr(bean, "app:lottie_fileName"));
+        addView(item);
+    }
+
     private String setInjectedAttr(ViewBean bean, String attrName, String newValue) {
         LinkedHashMap<String, String> attributes = parseInjectString(bean.inject);
         if (newValue == null || newValue.isEmpty()) {
@@ -633,9 +660,24 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
         } else {
             attributes.put(attrName, newValue);
         }
+        return serializeInjectedAttributes(attributes);
+    }
+
+    private String serializeInjectedAttributes(LinkedHashMap<String, String> attributes) {
         return attributes.entrySet().stream()
                 .map(entry -> entry.getKey() + "=\"" + XmlUtil.escapeAttributeValue(entry.getValue()) + "\"")
                 .collect(Collectors.joining("\n"));
+    }
+
+    private String getCustomInjectString(ViewBean bean) {
+        LinkedHashMap<String, String> attributes = parseInjectString(bean.inject);
+        if (isLottieAnimationView(bean)) {
+            attributes.remove("app:lottie_fileName");
+            attributes.remove("app:lottie_loop");
+            attributes.remove("app:lottie_autoPlay");
+            attributes.remove("android:scaleType");
+        }
+        return serializeInjectedAttributes(attributes);
     }
 
     private LinkedHashMap<String, String> parseInjectString(String inject) {
@@ -710,14 +752,14 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
         Gx parentClassInfo = bean.getParentClassInfo();
         a(bean, "property_layout_width");
         a(bean, "property_layout_height");
-        
+
         if (bean.parentType == ViewBean.VIEW_TYPE_LAYOUT_RELATIVE
                 || bean.parentType == ViewBean.VIEW_TYPE_LAYOUT_CONSTRAINT
                 || isParentCoordinatorLayout(bean)
                 || isParentCollapsingToolbarLayout(bean)) {
             a(bean, "property_parent_attr");
         }
-        
+
         a(bean, "property_padding");
         a(bean, "property_margin");
         if (classInfo.a("LinearLayout")) {
@@ -864,6 +906,14 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
                 a(bean, "property_material_icon_size");
                 a(bean, "property_material_corner_radius");
             }
+            if (isMaterialSwitch(bean)) {
+                a(bean, "property_material_switch_thumb_icon");
+                a(bean, "property_material_switch_thumb_tint");
+                a(bean, "property_material_switch_thumb_icon_tint");
+                a(bean, "property_material_switch_track_tint");
+                a(bean, "property_material_switch_track_decoration_tint");
+                e("property_material_switch_use_theme_colors", "true".equalsIgnoreCase(getInjectedAttrOrDefault(bean, "app:useMaterialThemeColors", "true")) ? 1 : 0);
+            }
             if (isMaterialProgressIndicator(bean)) {
                 a(bean, "property_material_progress_style");
             }
@@ -1002,13 +1052,22 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
     public void h(ViewBean bean) {
         Gx classInfo = bean.getClassInfo();
         if (getOrientation() == LinearLayout.VERTICAL) {
-            if (classInfo.a("ImageView")) {
+            if (isLottieAnimationView(bean)) {
+                a(getContext().getString(R.string.property_header_image), this);
+                addLottieFileProperty(bean);
+                d("property_lottie_scale_type", getInjectedAttrOrDefault(bean, "android:scaleType", "fitCenter"));
+                e("property_lottie_loop", "false".equalsIgnoreCase(getInjectedAttrOrDefault(bean, "app:lottie_loop", "true")) ? 0 : 1);
+                e("property_lottie_auto_play", "false".equalsIgnoreCase(getInjectedAttrOrDefault(bean, "app:lottie_autoPlay", "true")) ? 0 : 1);
+            } else if (classInfo.a("ImageView")) {
                 a(getContext().getString(R.string.property_header_image), this);
                 a(bean, "property_image");
                 a(bean, "property_scale_type");
             } else {
                 a(getContext().getString(R.string.property_header_image));
             }
+        } else if (isLottieAnimationView(bean)) {
+            addLottieFileProperty(bean);
+            d("property_lottie_scale_type", getInjectedAttrOrDefault(bean, "android:scaleType", "fitCenter"));
         } else if (classInfo.a("ImageView")) {
             a(bean, "property_image");
             a(bean, "property_scale_type");
@@ -1039,6 +1098,24 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
         a(bean, "property_scale_y");
     }
 
+    private static int parseIntOrDefault(String value, int fallback) {
+        if (value == null || value.trim().isEmpty()) return fallback;
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    private static float parseFloatOrDefault(String value, float fallback) {
+        if (value == null || value.trim().isEmpty()) return fallback;
+        try {
+            return Float.parseFloat(value.trim());
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
     public void i(ViewBean bean) {
         int childCount = getChildCount();
 
@@ -1049,15 +1126,29 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
                     case "property_id" -> {
                         String var5 = bean.id;
                         bean.preId = var5;
-                        if (var5.charAt(0) != '_') {
-                            bean.id = inputItem.getValue();
+                        if (var5 == null || var5.isEmpty() || var5.charAt(0) != '_') {
+                            String newId = inputItem.getValue();
+                            if (newId != null && !newId.isEmpty()) bean.id = newId;
                         }
                     }
                     case "property_convert" -> bean.convert = inputItem.getValue();
-                    case "property_inject" -> bean.inject = inputItem.getValue();
+                    case "property_inject" -> {
+                        LinkedHashMap<String, String> edited = parseInjectString(inputItem.getValue());
+                        if (isLottieAnimationView(bean)) {
+                            LinkedHashMap<String, String> previous = parseInjectString(bean.inject);
+                            for (String managed : new String[]{"app:lottie_fileName", "app:lottie_loop", "app:lottie_autoPlay", "android:scaleType"}) {
+                                if (previous.containsKey(managed)) edited.put(managed, previous.get(managed));
+                            }
+                        }
+                        bean.inject = serializeInjectedAttributes(edited);
+                    }
                     case "property_material_icon" -> bean.inject = setInjectedAttr(bean, "app:icon", inputItem.getValue().trim());
                     case "property_material_icon_size" -> bean.inject = setInjectedAttr(bean, "app:iconSize", normalizeMaterialDimension(inputItem.getValue()));
                     case "property_material_corner_radius" -> bean.inject = setInjectedAttr(bean, "app:cornerRadius", normalizeMaterialDimension(inputItem.getValue()));
+                    case "property_material_switch_thumb_tint" -> bean.inject = setInjectedAttr(bean, "app:thumbTint", inputItem.getValue().trim());
+                    case "property_material_switch_thumb_icon_tint" -> bean.inject = setInjectedAttr(bean, "app:thumbIconTint", inputItem.getValue().trim());
+                    case "property_material_switch_track_tint" -> bean.inject = setInjectedAttr(bean, "app:trackTint", inputItem.getValue().trim());
+                    case "property_material_switch_track_decoration_tint" -> bean.inject = setInjectedAttr(bean, "app:trackDecorationTint", inputItem.getValue().trim());
                     case "property_nested_scroll_behavior" -> applyNestedScrollBehavior(bean, inputItem.getValue());
                     case "property_material_slider_value_from" -> bean.inject = setInjectedAttr(bean, "android:valueFrom", normalizeNumericValue(inputItem.getValue()));
                     case "property_material_slider_value_to" -> bean.inject = setInjectedAttr(bean, "android:valueTo", normalizeNumericValue(inputItem.getValue()));
@@ -1084,34 +1175,43 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
                     }
                     case "property_text" -> bean.text.text = inputItem.getValue();
                     case "property_hint" -> bean.text.hint = inputItem.getValue();
-                    case "property_text_size" -> bean.text.textSize = Integer.parseInt(inputItem.getValue());
+                    case "property_text_size" -> bean.text.textSize = parseIntOrDefault(inputItem.getValue(), bean.text.textSize);
                     case "property_weight" ->
-                            bean.layout.weight = Integer.parseInt(inputItem.getValue());
+                            bean.layout.weight = parseIntOrDefault(inputItem.getValue(), bean.layout.weight);
                     case "property_weight_sum" ->
-                            bean.layout.weightSum = Integer.parseInt(inputItem.getValue());
+                            bean.layout.weightSum = parseIntOrDefault(inputItem.getValue(), bean.layout.weightSum);
                     case "property_elevation" -> {
                         String val = inputItem.getValue();
                         if (!val.isEmpty() && !val.contains("dp")) {
                             val += "dp";
+                        }
+                        // Zero is the platform default for elevation. Keep the generated layout
+                        // clean by removing the injected attribute instead of writing 0dp.
+                        try {
+                            if (!val.isEmpty() && Float.parseFloat(val.replace("dp", "").trim()) == 0f) {
+                                val = "";
+                            }
+                        } catch (NumberFormatException ignored) {
+                            // Leave a non-numeric user value for the existing validation path.
                         }
                         bean.inject = setInjectedAttr(bean, "android:elevation", val);
                     }
                     case "property_visibility" ->
                             bean.inject = setInjectedAttr(bean, "android:visibility", inputItem.getValue());
                     case "property_rotate" ->
-                            bean.image.rotate = Integer.parseInt(inputItem.getValue());
-                    case "property_alpha" -> bean.alpha = Float.parseFloat(inputItem.getValue());
+                            bean.image.rotate = parseIntOrDefault(inputItem.getValue(), bean.image.rotate);
+                    case "property_alpha" -> bean.alpha = parseFloatOrDefault(inputItem.getValue(), bean.alpha);
                     case "property_translation_x" ->
-                            bean.translationX = Float.parseFloat(inputItem.getValue());
+                            bean.translationX = parseFloatOrDefault(inputItem.getValue(), bean.translationX);
                     case "property_translation_y" ->
-                            bean.translationY = Float.parseFloat(inputItem.getValue());
-                    case "property_scale_x" -> bean.scaleX = Float.parseFloat(inputItem.getValue());
-                    case "property_scale_y" -> bean.scaleY = Float.parseFloat(inputItem.getValue());
+                            bean.translationY = parseFloatOrDefault(inputItem.getValue(), bean.translationY);
+                    case "property_scale_x" -> bean.scaleX = parseFloatOrDefault(inputItem.getValue(), bean.scaleX);
+                    case "property_scale_y" -> bean.scaleY = parseFloatOrDefault(inputItem.getValue(), bean.scaleY);
                     case "property_lines" ->
-                            bean.text.line = Integer.parseInt(inputItem.getValue());
-                    case "property_max" -> bean.max = Integer.parseInt(inputItem.getValue());
+                            bean.text.line = parseIntOrDefault(inputItem.getValue(), bean.text.line);
+                    case "property_max" -> bean.max = parseIntOrDefault(inputItem.getValue(), bean.max);
                     case "property_progress" ->
-                            bean.progress = Integer.parseInt(inputItem.getValue());
+                            bean.progress = parseIntOrDefault(inputItem.getValue(), bean.progress);
                 }
             } else if (view instanceof PropertyMeasureItem measureItem) {
                 if (measureItem.getKey().equals("property_layout_width")) {
@@ -1134,6 +1234,8 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
                 switch (stringSelectorItem.getKey()) {
                     case "property_scale_type" ->
                             bean.image.scaleType = stringSelectorItem.getValue();
+                    case "property_lottie_scale_type" ->
+                            bean.inject = setInjectedAttr(bean, "android:scaleType", stringSelectorItem.getValue());
                     case "property_ad_size" -> bean.adSize = stringSelectorItem.getValue();
                     case "property_indeterminate" ->
                             bean.indeterminate = stringSelectorItem.getValue();
@@ -1188,6 +1290,9 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
                     case "property_nested_scroll_nested_enabled" -> bean.inject = setInjectedAttr(bean, "android:nestedScrollingEnabled", String.valueOf(switchSingleLineItem.getValue()));
                     case "property_nested_scroll_clip_to_padding" -> bean.inject = setInjectedAttr(bean, "android:clipToPadding", String.valueOf(switchSingleLineItem.getValue()));
                     case "property_collapsing_title_enabled" -> bean.inject = setInjectedAttr(bean, "app:titleEnabled", String.valueOf(switchSingleLineItem.getValue()));
+                    case "property_lottie_loop" -> bean.inject = setInjectedAttr(bean, "app:lottie_loop", String.valueOf(switchSingleLineItem.getValue()));
+                    case "property_lottie_auto_play" -> bean.inject = setInjectedAttr(bean, "app:lottie_autoPlay", String.valueOf(switchSingleLineItem.getValue()));
+                    case "property_material_switch_use_theme_colors" -> bean.inject = setInjectedAttr(bean, "app:useMaterialThemeColors", String.valueOf(switchSingleLineItem.getValue()));
                 }
             } else if (view instanceof PropertyColorItem colorItem) {
                 switch (colorItem.getKey()) {
@@ -1224,8 +1329,14 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
                 } else if (gravityItem.getKey().equals("property_layout_gravity")) {
                     bean.layout.layoutGravity = gravityItem.getValue();
                 }
+            } else if (view instanceof PropertyLottieFileItem lottieFileItem) {
+                bean.inject = setInjectedAttr(bean, "app:lottie_fileName", lottieFileItem.getValue());
             } else if (view instanceof PropertyResourceItem image_item) {
-                if (image_item.getKey().equals("property_image")) {
+                if (image_item.getKey().equals("property_material_switch_thumb_icon")) {
+                    String iconName = image_item.getValue();
+                    bean.inject = setInjectedAttr(bean, "app:thumbIcon", iconName == null || iconName.trim().isEmpty() ? ""
+                            : iconName.trim().startsWith("@drawable/") ? iconName.trim() : "@drawable/" + iconName.trim());
+                } else if (image_item.getKey().equals("property_image")) {
                     bean.image.resName = image_item.getValue();
                 } else if (image_item.getKey().equals("property_background_resource")) {
                     String selectedBackground = image_item.getValue();

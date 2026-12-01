@@ -9,6 +9,8 @@ import android.widget.EditText;
 
 import androidx.appcompat.widget.Toolbar;
 
+import java.io.File;
+
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputLayout;
@@ -21,6 +23,7 @@ import a.a.a.iI;
 import a.a.a.mB;
 import a.a.a.wq;
 import mod.hey.studios.util.Helper;
+import mod.jbk.export.KeystoreRepository;
 import pro.sketchware.R;
 
 public class NewKeyStoreActivity extends BaseAppCompatActivity implements OnClickListener {
@@ -106,11 +109,23 @@ public class NewKeyStoreActivity extends BaseAppCompatActivity implements OnClic
             stringBuilder.append("C=");
             stringBuilder.append(Helper.getText(country));
 
+            String targetPath = getIntent().getStringExtra(KeystoreRepository.EXTRA_TARGET_PATH);
+            boolean managedKeystore = targetPath != null && !targetPath.trim().isEmpty();
+            if (!managedKeystore) targetPath = wq.j();
+            boolean registered = false;
             try {
-                E.a(wq.j(), stringBuilder.toString(), validityInYears, Helper.getText(alias), text);
+                E.a(targetPath, stringBuilder.toString(), validityInYears, Helper.getText(alias), text);
+
+                String entryId = getIntent().getStringExtra(KeystoreRepository.EXTRA_ENTRY_ID);
+                if (entryId != null && !entryId.trim().isEmpty()) {
+                    new KeystoreRepository(this).addCreatedKeystore(
+                            entryId, Helper.getText(alias), Helper.getText(alias), targetPath);
+                    registered = true;
+                }
                 showDoneDialog(true, text);
             } catch (Exception e) {
                 e.printStackTrace();
+                if (managedKeystore && !registered) new File(targetPath).delete();
                 showDoneDialog(false, null);
             }
         }
@@ -132,8 +147,10 @@ public class NewKeyStoreActivity extends BaseAppCompatActivity implements OnClic
     public void onCreate(Bundle savedInstanceState) {
         enableEdgeToEdgeNoContrast(); // Add Edge-to-Edge support
         super.onCreate(savedInstanceState);
-        if (!super.isStoragePermissionGranted()) {
+        boolean managedKeystore = getIntent().hasExtra(KeystoreRepository.EXTRA_TARGET_PATH);
+        if (!managedKeystore && !super.isStoragePermissionGranted()) {
             finish();
+            return;
         }
 
         setContentView(R.layout.keystore_new);
@@ -142,7 +159,8 @@ public class NewKeyStoreActivity extends BaseAppCompatActivity implements OnClic
         setSupportActionBar(toolbar);
         
         getSupportActionBar().setTitle("New Certificate");
-        getSupportActionBar().setSubtitle("Export path: " + wq.D);
+        getSupportActionBar().setSubtitle(managedKeystore
+                ? "Saved to Key Stores" : "Export path: " + wq.D);
         getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         toolbar.setNavigationOnClickListener(Helper.getBackPressedClickListener(this));
         
@@ -198,7 +216,8 @@ public class NewKeyStoreActivity extends BaseAppCompatActivity implements OnClic
     @Override
     public void onResume() {
         super.onResume();
-        if (!super.isStoragePermissionGranted()) {
+        if (!getIntent().hasExtra(KeystoreRepository.EXTRA_TARGET_PATH)
+                && !super.isStoragePermissionGranted()) {
             finish();
         }
     }

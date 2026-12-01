@@ -3,35 +3,19 @@ package pro.sketchware.lib.highlighter;
 import android.text.Editable;
 import android.text.Spanned;
 import android.text.TextWatcher;
-import android.text.style.CharacterStyle;
 import android.text.style.ForegroundColorSpan;
 import android.widget.EditText;
 
-import com.besome.sketch.editor.LogicEditorActivity;
+import neo.sketchware.ai.ChatCodeHighlighter;
 
-import java.util.List;
-import java.util.regex.Matcher;
-
-/**
- * A Helper class used in {@link LogicEditorActivity}
- * to (currently) highlight add source directly blocks.
- */
 public class SimpleHighlighter {
 
-    private final EditText mEditor;
-    private final List<SyntaxScheme> syntaxList;
+    private final EditText editor;
 
     public SimpleHighlighter(EditText editor) {
-        mEditor = editor;
-        syntaxList = SyntaxScheme.JAVA();
-        init();
-    }
-
-    private void init() {
-        removeSpans(mEditor.getText(), ForegroundColorSpan.class);
-        createHighlightSpans(syntaxList, mEditor.getText());
-
-        mEditor.addTextChangedListener(new TextWatcher() {
+        this.editor = editor;
+        highlight(editor.getText());
+        editor.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
             }
@@ -41,29 +25,26 @@ public class SimpleHighlighter {
             }
 
             @Override
-            public void afterTextChanged(Editable s) {
-                removeSpans(s, ForegroundColorSpan.class);
-                createHighlightSpans(syntaxList, s);
+            public void afterTextChanged(Editable editable) {
+                highlight(editable);
             }
         });
     }
 
-    private void createHighlightSpans(List<SyntaxScheme> syntaxList, Editable editable) {
-        for (SyntaxScheme scheme : syntaxList) {
-            for (Matcher m = scheme.pattern.matcher(editable); m.find(); ) {
-                if (scheme == scheme.getPrimarySyntax()) {
-                    editable.setSpan(new ForegroundColorSpan(scheme.color), m.start(), m.end() - 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                } else {
-                    editable.setSpan(new ForegroundColorSpan(scheme.color), m.start(), m.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                }
+    private void highlight(Editable editable) {
+        ForegroundColorSpan[] existing = editable.getSpans(0, editable.length(), ForegroundColorSpan.class);
+        for (ForegroundColorSpan span : existing) editable.removeSpan(span);
+        CharSequence highlighted = ChatCodeHighlighter.highlight(editor.getContext(), "java", editable.toString());
+        if (!(highlighted instanceof Spanned)) return;
+        Spanned source = (Spanned) highlighted;
+        ForegroundColorSpan[] spans = source.getSpans(0, source.length(), ForegroundColorSpan.class);
+        for (ForegroundColorSpan span : spans) {
+            int start = source.getSpanStart(span);
+            int end = source.getSpanEnd(span);
+            if (start >= 0 && end > start && end <= editable.length()) {
+                editable.setSpan(new ForegroundColorSpan(span.getForegroundColor()), start, end,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
-        }
-    }
-
-    private void removeSpans(Editable editable, Class<? extends CharacterStyle> type) {
-        CharacterStyle[] spans = editable.getSpans(0, editable.length(), type);
-        for (CharacterStyle span : spans) {
-            editable.removeSpan(span);
         }
     }
 }

@@ -24,23 +24,26 @@
             android:layout_height="90dp"
             android:background="?attr/colorSurfaceContainerHigh">
 
-            <ImageView
-                android:id="@+id/img_edit"
-                android:layout_width="16dp"
-                android:layout_height="16dp"
-                android:layout_alignParentTop="true"
-                android:layout_alignParentRight="true"
-                android:layout_marginTop="4dp"
-                android:layout_marginRight="4dp"
-                android:src="@drawable/ic_edit_grey600_24dp"
-                app:tint="?attr/colorOnSurface" />
+                        <ImageView
+                            android:id="@+id/img_view"
+                            android:layout_width="56dp"
+                            android:layout_height="56dp"
+                            android:layout_centerInParent="true" />
 
-            <ImageView
-                android:id="@+id/img_view"
-                android:layout_width="56dp"
-                android:layout_height="56dp"
-                android:layout_centerInParent="true" />
-
+                        <ImageView
+                            android:id="@+id/img_edit"
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:layout_alignParentTop="true"
+                            android:layout_alignParentEnd="true"
+                            android:elevation="8dp"
+                            android:contentDescription="Edit item"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:padding="8dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:src="@drawable/ic_edit_grey600_24dp"
+                            app:tint="?attr/colorOnSurface" />
         </RelativeLayout>
 
         <LinearLayout
@@ -73,15 +76,12 @@
             android:layout_height="match_parent"
             android:gravity="center_vertical"
             android:orientation="vertical"
-            android:padding="8dp"
-            android:visibility="gone">
-
-            <ImageView
-                android:id="@+id/img_preset_setting"
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_gravity="center_vertical"
-                android:src="@drawable/ic_detail_setting_48dp" />
+            android:padding="8dp">
+<com.google.android.material.checkbox.MaterialCheckBox
+                android:id="@+id/chk_select"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="Select for export" />
         </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

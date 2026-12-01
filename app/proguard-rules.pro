@@ -21,3 +21,10 @@
 #-renamesourcefileattribute SourceFile
 # R8 is invoked by an explicit Android service; keep the manifest entry point stable.
 -keep class mod.pranav.build.R8Service { *; }
+
+-keep class neo.sketchware.ai.local.NativeLlamaEngine { *; }
+-keep interface neo.sketchware.ai.local.NativeLlamaEngine$TokenCallback { *; }
+-keepclassmembers class * implements neo.sketchware.ai.local.NativeLlamaEngine$TokenCallback {
+    public void onToken(java.lang.String);
+    public boolean isCancelled();
+}

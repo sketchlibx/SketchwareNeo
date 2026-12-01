@@ -37,8 +37,9 @@
         style="?attr/materialCardViewFilledStyle"
         app:cardBackgroundColor="?attr/colorSurfaceContainer">
 
-        <EditText
+        <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/ed_input_project_id"
+            style="@style/Widget.SketchwarePro.TextInputLayout"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:background="@color/transparent"
@@ -80,7 +81,7 @@
         android:layout_marginHorizontal="4dp"
         style="?attr/materialCardViewFilledStyle"
         app:cardBackgroundColor="?attr/colorSurfaceContainer">
-        <EditText
+        <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/ed_input_app_id"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
@@ -123,7 +124,7 @@
         android:layout_margin="4dp"
         style="?attr/materialCardViewFilledStyle"
         app:cardBackgroundColor="?attr/colorSurfaceContainer">
-        <EditText
+        <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/ed_input_api_key"
             android:layout_width="match_parent"
             android:layout_height="match_parent"

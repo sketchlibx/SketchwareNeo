@@ -47,7 +47,10 @@ public class ResourceTrackerActivity extends BaseAppCompatActivity {
     
     private View contentLayout;
     private View noContentLayout;
+    private TextView noContentTitle;
+    private TextView noContentMessage;
     private ExtendedFloatingActionButton fabCleanAll;
+    private boolean scanFailed;
 
     private Dialog progressDialog;
     private TextView progressDialogText;
@@ -67,6 +70,8 @@ public class ResourceTrackerActivity extends BaseAppCompatActivity {
 
         contentLayout = findViewById(R.id.contentLayout);
         noContentLayout = findViewById(R.id.noContentLayout);
+        noContentTitle = findViewById(R.id.tv_empty_title);
+        noContentMessage = findViewById(R.id.tv_empty_message);
         fabCleanAll = findViewById(R.id.fab_clean_all);
         
         recyclerView = findViewById(R.id.rv_resources);
@@ -79,7 +84,7 @@ public class ResourceTrackerActivity extends BaseAppCompatActivity {
             }
             new MaterialAlertDialogBuilder(this)
                     .setTitle("Clean All Resources?")
-                    .setMessage("This will safely remove all " + currentList.size() + " unused resources from your project. This cannot be undone.")
+                    .setMessage("This will safely remove all " + currentList.size() + " unused resources from your project. You can undo right after cleaning. Rebuild the project to confirm nothing is missing.")
                     .setPositiveButton("Clean All", (dialog, which) -> {
                         showProgress("Cleaning unused resources...");
                         new CleanAllTask(ResourceTrackerActivity.this).execute();
@@ -98,7 +103,7 @@ public class ResourceTrackerActivity extends BaseAppCompatActivity {
             container.setGravity(Gravity.CENTER_VERTICAL);
             container.setPadding(64, 48, 64, 48);
 
-            CircularProgressIndicator progressIndicator = new CircularProgressIndicator(this, null, com.google.android.material.R.style.Widget_Material3Expressive_CircularProgressIndicator_Wavy);
+            CircularProgressIndicator progressIndicator = new CircularProgressIndicator(this);
             progressIndicator.setIndeterminate(true);
             
             progressDialogText = new TextView(this);
@@ -126,12 +131,29 @@ public class ResourceTrackerActivity extends BaseAppCompatActivity {
     }
 
     private void loadData() {
+        scanFailed = false;
+        currentList.clear();
+        if (adapter != null) adapter.notifyDataSetChanged();
+        contentLayout.setVisibility(View.GONE);
+        noContentLayout.setVisibility(View.GONE);
+        fabCleanAll.hide();
         showProgress("Scanning for unused resources...");
         new LoadTask(this).execute();
     }
 
     private void updateUIState() {
+        if (scanFailed) {
+            noContentTitle.setText("Scan incomplete");
+            noContentMessage.setText("Some project files or resource references could not be verified. No items were marked unused. Review the project files and try again.");
+            noContentLayout.setVisibility(View.VISIBLE);
+            contentLayout.setVisibility(View.GONE);
+            fabCleanAll.hide();
+            getSupportActionBar().setSubtitle("Scan incomplete");
+            return;
+        }
         if (currentList.isEmpty()) {
+            noContentTitle.setText("Project is Clean!");
+            noContentMessage.setText("No unused resources found in your project.");
             noContentLayout.setVisibility(View.VISIBLE);
             contentLayout.setVisibility(View.GONE);
             fabCleanAll.hide();
@@ -141,6 +163,33 @@ public class ResourceTrackerActivity extends BaseAppCompatActivity {
             contentLayout.setVisibility(View.VISIBLE);
             fabCleanAll.show();
             getSupportActionBar().setSubtitle(currentList.size() + " Unused Items Found");
+        }
+    }
+
+    private final java.util.ArrayList<ProjectAnalyzerEngine.UnusedResource> lastRemoved = new java.util.ArrayList<>();
+
+    private void offerUndo(String message) {
+        if (lastRemoved.isEmpty()) return;
+        com.google.android.material.snackbar.Snackbar.make(findViewById(android.R.id.content), message, com.google.android.material.snackbar.Snackbar.LENGTH_INDEFINITE)
+                .setAction("Undo", v -> {
+                    for (ProjectAnalyzerEngine.UnusedResource res : lastRemoved) restoreResource(res);
+                    lastRemoved.clear();
+                    saveAllChanges();
+                    loadData();
+                })
+                .setDuration(10000)
+                .show();
+    }
+
+    private void restoreResource(ProjectAnalyzerEngine.UnusedResource res) {
+        if (res.type == 1) {
+            jC.d(sc_id).b.add((ProjectResourceBean) res.reference);
+        } else if (res.type == 2) {
+            jC.d(sc_id).c.add((ProjectResourceBean) res.reference);
+        } else if (res.type == 3) {
+            jC.d(sc_id).d.add((ProjectResourceBean) res.reference);
+        } else if (res.type == 4) {
+            jC.b(sc_id).c().add((ProjectFileBean) res.reference);
         }
     }
 
@@ -198,6 +247,10 @@ public class ResourceTrackerActivity extends BaseAppCompatActivity {
             ResourceTrackerActivity activity = activityRef.get();
             if (activity != null && !activity.isFinishing()) {
                 activity.hideProgress();
+                activity.currentList.clear();
+                activity.scanFailed = true;
+                if (activity.adapter != null) activity.adapter.notifyDataSetChanged();
+                activity.updateUIState();
                 SketchwareUtil.toastError("Load failed: " + str);
             }
         }
@@ -215,6 +268,8 @@ public class ResourceTrackerActivity extends BaseAppCompatActivity {
         public void b() throws By {
             ResourceTrackerActivity activity = activityRef.get();
             if (activity != null) {
+                activity.lastRemoved.clear();
+                activity.lastRemoved.addAll(activity.currentList);
                 for (ProjectAnalyzerEngine.UnusedResource res : activity.currentList) {
                     activity.performDeletion(res);
                 }
@@ -228,7 +283,7 @@ public class ResourceTrackerActivity extends BaseAppCompatActivity {
             ResourceTrackerActivity activity = activityRef.get();
             if (activity != null && !activity.isFinishing()) {
                 activity.hideProgress();
-                SketchwareUtil.toast("Optimized! Removed unused items.");
+                activity.offerUndo("Removed " + activity.lastRemoved.size() + " unused items");
                 if (activity.adapter != null) {
                     activity.adapter.notifyDataSetChanged();
                 }
@@ -262,6 +317,8 @@ public class ResourceTrackerActivity extends BaseAppCompatActivity {
         public void b() throws By {
             ResourceTrackerActivity activity = activityRef.get();
             if (activity != null) {
+                activity.lastRemoved.clear();
+                activity.lastRemoved.add(res);
                 activity.performDeletion(res);
                 activity.saveAllChanges();
             }
@@ -273,6 +330,7 @@ public class ResourceTrackerActivity extends BaseAppCompatActivity {
             if (activity != null && !activity.isFinishing()) {
                 activity.hideProgress();
                 activity.currentList.remove(position);
+                activity.offerUndo("Removed " + res.name);
                 if (activity.adapter != null) {
                     activity.adapter.notifyItemRemoved(position);
                     activity.adapter.notifyItemRangeChanged(position, activity.currentList.size());

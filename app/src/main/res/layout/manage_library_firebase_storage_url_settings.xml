@@ -34,7 +34,7 @@
         android:layout_margin="4dp"
         style="?attr/materialCardViewFilledStyle"
         app:cardBackgroundColor="?attr/colorSurfaceContainer">
-        <EditText
+        <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/ed_input_storage_url"
             android:layout_width="match_parent"
             android:layout_height="match_parent"

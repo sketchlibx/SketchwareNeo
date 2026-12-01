@@ -4,8 +4,10 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginHorizontal="16dp"
+    android:layout_marginHorizontal="12dp"
     android:layout_marginBottom="4dp"
+    android:paddingBottom="4dp"
+    android:paddingTop="4dp"
     android:clickable="true"
     android:focusable="true"
     android:foreground="?attr/selectableItemBackground">
@@ -14,9 +16,8 @@
         android:id="@+id/img_icon_view"
         android:layout_width="60dp"
         android:layout_height="60dp"
-        android:layout_marginVertical="16dp"
-        android:layout_marginStart="16dp"
-        app:cardCornerRadius="16dp"
+        android:layout_marginStart="4dp"
+        app:cardCornerRadius="18dp"
         app:cardElevation="0dp"
         app:strokeColor="?attr/colorOutlineVariant"
         app:strokeWidth="1dp"
@@ -24,29 +25,50 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
-        <androidx.constraintlayout.widget.ConstraintLayout
+        <ImageView
+            android:id="@+id/img_icon"
             android:layout_width="match_parent"
-            android:layout_height="match_parent">
+            android:layout_height="match_parent"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            android:scaleType="centerCrop"
+            tools:src="@drawable/sketch_app_icon" />
 
-            <ImageView
-                android:id="@+id/img_icon"
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="false"
+            android:focusable="false">
+
+            <View
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="?attr/selectableItemBackground"
-                android:scaleType="centerCrop"
-                tools:src="@drawable/sketch_app_icon" />
+                android:background="@drawable/bg_project_icon_bottom_fade" />
 
-        </androidx.constraintlayout.widget.ConstraintLayout>
+            <TextView
+                android:id="@+id/tv_project_id"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:gravity="center"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:paddingBottom="3dp"
+                android:singleLine="true"
+                android:textColor="@android:color/white"
+                android:textSize="8sp"
+                android:textStyle="bold"
+                tools:text="728" />
+        </FrameLayout>
     </com.google.android.material.card.MaterialCardView>
 
     <ImageView
         android:id="@+id/img_pin"
         android:layout_width="22dp"
         android:layout_height="22dp"
-        android:layout_marginTop="-6dp"
-        android:layout_marginEnd="-6dp"
+        android:layout_marginTop="-5dp"
+        android:layout_marginEnd="-5dp"
         android:background="@drawable/circle_bg_surface"
         android:elevation="4dp"
         android:padding="3dp"
@@ -59,15 +81,15 @@
         android:id="@+id/app_name"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
+        android:layout_marginStart="12dp"
         android:layout_marginEnd="8dp"
         android:ellipsize="end"
         android:maxLines="1"
         android:textAppearance="?attr/textAppearanceTitleMedium"
         android:textColor="?attr/colorOnSurface"
         android:textStyle="bold"
-        app:layout_constraintBottom_toTopOf="@+id/package_name"
-        app:layout_constraintEnd_toStartOf="@id/tv_version"
+        app:layout_constraintBottom_toTopOf="@id/package_name"
+        app:layout_constraintEnd_toStartOf="@id/expand"
         app:layout_constraintStart_toEndOf="@id/img_icon_view"
         app:layout_constraintTop_toTopOf="@id/img_icon_view"
         app:layout_constraintVertical_chainStyle="packed"
@@ -78,60 +100,92 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
+        android:layout_marginEnd="8dp"
         android:ellipsize="end"
         android:maxLines="1"
         android:textAppearance="?attr/textAppearanceBodySmall"
         android:textColor="?attr/colorOnSurfaceVariant"
-        app:layout_constraintBottom_toTopOf="@+id/tv_project_name"
-        app:layout_constraintEnd_toStartOf="@id/tv_version"
+        app:layout_constraintBottom_toTopOf="@id/project_metadata"
+        app:layout_constraintEnd_toStartOf="@id/expand"
         app:layout_constraintStart_toStartOf="@id/app_name"
         app:layout_constraintTop_toBottomOf="@id/app_name"
-        tools:text="com.rennmatrix" />
+        tools:text="com.example.myapp" />
 
-    <TextView
-        android:id="@+id/tv_project_name"
+    <LinearLayout
+        android:id="@+id/project_metadata"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:textAppearance="?attr/textAppearanceBodySmall"
-        android:textColor="?attr/colorOnSurfaceVariant"
-        app:layout_constraintBottom_toBottomOf="@id/img_icon_view"
-        app:layout_constraintEnd_toStartOf="@id/tv_version"
-        app:layout_constraintStart_toStartOf="@id/app_name"
-        app:layout_constraintTop_toBottomOf="@id/package_name"
-        tools:text="My Project" />
-
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/tv_version"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
         android:layout_marginEnd="8dp"
-        app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-        app:cardCornerRadius="16dp"
-        app:cardElevation="0dp"
-        app:strokeColor="?attr/colorOutlineVariant"
-        app:strokeWidth="1dp"
-        app:layout_constraintBottom_toBottomOf="parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        app:layout_constraintBottom_toBottomOf="@id/img_icon_view"
         app:layout_constraintEnd_toStartOf="@id/expand"
-        app:layout_constraintTop_toTopOf="parent">
+        app:layout_constraintStart_toStartOf="@id/app_name"
+        app:layout_constraintTop_toBottomOf="@id/package_name">
 
-        <TextView
-            android:id="@+id/tv_version_text"
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/build_status_container"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="4dp"
-            android:textAppearance="?attr/textAppearanceLabelSmall"
+            android:visibility="gone"
+            app:cardBackgroundColor="?attr/colorPrimaryContainer"
+            app:cardCornerRadius="50dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="0dp"
+            tools:visibility="visible">
+
+            <TextView
+                android:id="@+id/tv_build_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="9dp"
+                android:paddingVertical="4dp"
+                android:text="Built"
+                android:textAppearance="?attr/textAppearanceLabelMedium"
+                android:textColor="?attr/colorOnPrimaryContainer"
+                android:textStyle="bold" />
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/tv_version"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+            app:cardCornerRadius="50dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="0dp">
+
+            <TextView
+                android:id="@+id/tv_version_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp"
+                android:textAppearance="?attr/textAppearanceLabelSmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                tools:text="v1.0 (1)" />
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView
+            android:id="@+id/tv_updated"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="7dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textAppearance="?attr/textAppearanceBodySmall"
             android:textColor="?attr/colorOnSurfaceVariant"
-            tools:text="v1.0 (1)" />
-    </com.google.android.material.card.MaterialCardView>
+            android:visibility="visible"
+            android:layout_weight="1"
+            tools:text="3 days ago" />
+    </LinearLayout>
 
     <ImageView
         android:id="@+id/expand"
         android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_height="48dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:clickable="true"
         android:focusable="true"

@@ -94,7 +94,7 @@ public class ImportIconActivity extends BaseAppCompatActivity implements IconAda
     private String selected_icon_type = ICON_TYPE_ROUND;
     private int selected_color = Color.parseColor("#9E9E9E");
     private String selected_color_hex = "#9E9E9E";
-    private int selectedIconPosition = -1;
+    private Pair<String, String> selectedIcon;
     private List<Pair<String, String>> allIconPaths;
     private List<Pair<String, String>> icons;
     private int currentPage = 0;
@@ -228,8 +228,7 @@ public class ImportIconActivity extends BaseAppCompatActivity implements IconAda
         ArrayList<String> outNames = new ArrayList<>();
         ArrayList<String> outPaths = new ArrayList<>();
 
-        for (int pos : adapter.getSelectedItems()) {
-            Pair<String, String> item = adapter.getCurrentList().get(pos);
+        for (Pair<String, String> item : adapter.getSelectedItems()) {
             String baseName = "ic_" + item.first.replace("-", "_") + "_" + selected_icon_type;
             String finalName = baseName;
             int counter = 1;
@@ -259,9 +258,10 @@ public class ImportIconActivity extends BaseAppCompatActivity implements IconAda
     @Override
     public void onIconSelected(int position) {
         if (!mB.a()) {
-            selectedIconPosition = position;
-            setIconName(position);
-            showSaveDialog(position);
+            if (position < 0 || position >= adapter.getCurrentList().size()) return;
+            selectedIcon = adapter.getCurrentList().get(position);
+            setIconName(selectedIcon);
+            showSaveDialog(selectedIcon);
         }
     }
 
@@ -285,8 +285,8 @@ public class ImportIconActivity extends BaseAppCompatActivity implements IconAda
         }
     }
 
-    private void setIconName(int iconPosition) {
-        iconName = ("ic_" + adapter.getCurrentList().get(iconPosition).first.replace("-", "_") + "_" + selected_icon_type);
+    private void setIconName(Pair<String, String> icon) {
+        iconName = "ic_" + icon.first.replace("-", "_") + "_" + selected_icon_type;
     }
 
     private void setIconColor() {
@@ -467,7 +467,7 @@ public class ImportIconActivity extends BaseAppCompatActivity implements IconAda
         adapter.notifyDataSetChanged();
     }
 
-    private void showSaveDialog(int iconPosition) {
+    private void showSaveDialog(Pair<String, String> selectedItem) {
         DialogSaveIconBinding dialogBinding = DialogSaveIconBinding.inflate(getLayoutInflater());
 
         var dialog = new MaterialAlertDialogBuilder(this)
@@ -480,8 +480,8 @@ public class ImportIconActivity extends BaseAppCompatActivity implements IconAda
         dialog.setOnShowListener(dialogInterface -> {
             Button positiveButton = ((AlertDialog) dialogInterface).getButton(DialogInterface.BUTTON_POSITIVE);
             positiveButton.setOnClickListener(view -> {
-                if (iconNameValidator.b() && selectedIconPosition >= 0) {
-                    String resFullname = adapter.getCurrentList().get(selectedIconPosition).second + File.separator + selected_icon_type + ".svg";
+                if (iconNameValidator.b() && selectedItem != null) {
+                    String resFullname = selectedItem.second + File.separator + selected_icon_type + ".svg";
                     Intent intent = new Intent();
                     
                     intent.putExtra("iconName", Helper.getText(dialogBinding.inputText));
@@ -503,7 +503,7 @@ public class ImportIconActivity extends BaseAppCompatActivity implements IconAda
             });
         });
 
-        svgUtils.loadImage(dialogBinding.icon, adapter.getCurrentList().get(iconPosition).second + File.separator + selected_icon_type + ".svg");
+        svgUtils.loadImage(dialogBinding.icon, selectedItem.second + File.separator + selected_icon_type + ".svg");
         dialogBinding.icon.setColorFilter(selected_color, PorterDuff.Mode.SRC_IN);
         iconNameValidator = new WB(getApplicationContext(), dialogBinding.textInputLayout, uq.b, alreadyAddedImageNames);
         dialogBinding.licenceInfo.setOnClickListener(v -> {
@@ -563,7 +563,7 @@ public class ImportIconActivity extends BaseAppCompatActivity implements IconAda
         public void a() {
             var activity = this.activity.get();
             activity.h();
-            activity.selectedIconPosition = -1;
+            activity.selectedIcon = null;
         }
 
         @Override

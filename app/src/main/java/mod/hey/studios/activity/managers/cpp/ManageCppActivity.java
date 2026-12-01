@@ -16,6 +16,7 @@ import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -57,6 +58,8 @@ import pro.sketchware.utility.FilePathUtil;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.ThemeUtils;
+import android.widget.ImageView;
+import android.widget.ScrollView;
 
 @SuppressLint("SetTextI18n")
 public class ManageCppActivity extends BaseAppCompatActivity {
@@ -93,6 +96,7 @@ public class ManageCppActivity extends BaseAppCompatActivity {
         super.onCreate(savedInstanceState);
         binding = ManageFileBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        binding.filesListRecyclerView.setItemAnimator(null);
 
         sc_id = getIntent().getStringExtra("sc_id");
         pkgName = getIntent().getStringExtra("pkgName");
@@ -399,10 +403,10 @@ public class ManageCppActivity extends BaseAppCompatActivity {
     }
     
     private void showJavaStubDialog(String javaStub) {
-        android.widget.ScrollView scrollView = new android.widget.ScrollView(this);
+        ScrollView scrollView = new ScrollView(this);
         TextView codeView = new TextView(this);
         codeView.setText(javaStub);
-        codeView.setTypeface(android.graphics.Typeface.MONOSPACE);
+        codeView.setTypeface(Typeface.MONOSPACE);
         codeView.setTextSize(12f);
         codeView.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnSurface));
         codeView.setBackgroundColor(ThemeUtils.getColor(this, R.attr.colorSurfaceVariant));
@@ -468,14 +472,13 @@ public class ManageCppActivity extends BaseAppCompatActivity {
             FileUtil.makeDir(fpu.getPathCpp(sc_id));
         }
 
-        boolean globalTree = ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_TREE_VIEW);
-        boolean cppTreeView;
-        try {
-            cppTreeView = ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_CPP_TREE_VIEW);
-        } catch (Exception ignored) {
-            cppTreeView = ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_JAVA_TREE_VIEW);
+        boolean treeWasEnabled = isTreeViewEnabled;
+        isTreeViewEnabled = ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_TREE_VIEW);
+        if (isTreeViewEnabled != treeWasEnabled) {
+            rootNodes.clear();
+            expandedPaths.clear();
+            current_path = Uri.parse(fpu.getPathCpp(sc_id)).getPath();
         }
-        isTreeViewEnabled = globalTree;
 
         if (isTreeViewEnabled) {
             if (rootNodes.isEmpty()) {
@@ -491,11 +494,10 @@ public class ManageCppActivity extends BaseAppCompatActivity {
             sortTreePaths(currentTree);
 
             flatNodesList.clear();
-            for (String p : currentTree) {
-                if (searchQuery.isEmpty() ||
-                        new File(p).getName().toLowerCase().contains(searchQuery.toLowerCase())) {
-                    flatNodesList.add(new FileNode(p, 0));
-                }
+            if (searchQuery.isEmpty()) {
+                for (String p : currentTree) flatNodesList.add(new FileNode(p, 0));
+            } else {
+                collectSearchMatches(current_path, searchQuery.toLowerCase(), 0);
             }
 
             if (cppAdapter == null) {
@@ -506,6 +508,36 @@ public class ManageCppActivity extends BaseAppCompatActivity {
             }
             binding.noContentLayout.setVisibility(flatNodesList.isEmpty() ? View.VISIBLE : View.GONE);
         }
+    }
+
+    private void collectSearchMatches(String folder, String query, int depth) {
+        if (depth > 12) return;
+        ArrayList<String> paths = new ArrayList<>();
+        FileUtil.listDir(folder, paths);
+        sortTreePaths(paths);
+        for (String p : paths) {
+            if (new File(p).getName().toLowerCase().contains(query)) flatNodesList.add(new FileNode(p, 0));
+            if (FileUtil.isDirectory(p)) collectSearchMatches(p, query, depth + 1);
+        }
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (event.isCtrlPressed() && keyCode == KeyEvent.KEYCODE_F) {
+            binding.searchLayout.setVisibility(View.VISIBLE);
+            binding.searchEditText.requestFocus();
+            return true;
+        }
+        if (event.isCtrlPressed() && keyCode == KeyEvent.KEYCODE_N) {
+            showCreateDialog(isTreeViewEnabled ? fpu.getPathCpp(sc_id) : current_path);
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE && binding.searchLayout.getVisibility() == View.VISIBLE) {
+            binding.searchEditText.setText("");
+            binding.searchLayout.setVisibility(View.GONE);
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     private void rebuildFlatList() {
@@ -659,7 +691,7 @@ public class ManageCppActivity extends BaseAppCompatActivity {
         int pad = SketchwareUtil.dpToPx(16);
         row.setPadding(pad, pad, pad, pad);
 
-        android.widget.ImageView icon = new android.widget.ImageView(this);
+        ImageView icon = new ImageView(this);
         icon.setImageResource(iconRes);
         icon.setColorFilter(ThemeUtils.getColor(this, R.attr.colorOnSurfaceVariant));
         row.addView(icon, new LinearLayout.LayoutParams(
@@ -700,9 +732,10 @@ public class ManageCppActivity extends BaseAppCompatActivity {
         public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
             FileNode node = flatNodesList.get(position);
             var b = holder.binding;
+            final boolean searching = !searchQuery.isEmpty();
 
             b.title.setText(node.name);
-            b.more.setOnClickListener(v -> showModernBottomSheet(node, position));
+            b.more.setOnClickListener(v -> showModernBottomSheet(node, Math.max(0, flatNodesList.indexOf(node))));
 
             if (isTreeViewEnabled) {
                 int indentPx = (int) TypedValue.applyDimension(
@@ -728,17 +761,21 @@ public class ManageCppActivity extends BaseAppCompatActivity {
                 }
 
                 b.getRoot().setOnClickListener(v -> {
+                    int current = holder.getBindingAdapterPosition();
+                    if (current == RecyclerView.NO_POSITION) return;
                     if (node.isFolder) {
+                        if (searching) return;
                         b.chevron.animate()
                                 .rotation(expandedPaths.contains(node.path) ? 0f : 90f)
                                 .setDuration(200).start();
-                        toggleFolder(node, holder.getAdapterPosition());
+                        toggleFolder(node, current);
                     } else {
-                        goEditFile(position);
+                        goEditFile(current);
                     }
                 });
                 b.getRoot().setOnLongClickListener(v -> {
-                    showModernBottomSheet(node, position);
+                    int current = holder.getBindingAdapterPosition();
+                    if (current != RecyclerView.NO_POSITION) showModernBottomSheet(node, current);
                     return true;
                 });
 
@@ -757,16 +794,21 @@ public class ManageCppActivity extends BaseAppCompatActivity {
                 }
 
                 b.getRoot().setOnClickListener(v -> {
+                    int current = holder.getBindingAdapterPosition();
+                    if (current == RecyclerView.NO_POSITION) return;
                     if (node.isFolder) {
                         current_path = node.path;
+                        binding.searchEditText.setText("");
                         refresh();
                     } else {
-                        goEditFile(position);
+                        goEditFile(current);
                     }
                 });
                 b.getRoot().setOnLongClickListener(v -> {
+                    int current = holder.getBindingAdapterPosition();
+                    if (current == RecyclerView.NO_POSITION) return true;
                     current_path = node.isFolder ? node.path : new File(node.path).getParent();
-                    showModernBottomSheet(node, position);
+                    showModernBottomSheet(node, current);
                     return true;
                 });
             }

@@ -9,6 +9,12 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/action_pause"
+        android:checkable="true"
+        android:title="Pause live updates"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/action_filter"
         android:icon="@drawable/ic_mtrl_filter"
         android:title="Filter by package name"

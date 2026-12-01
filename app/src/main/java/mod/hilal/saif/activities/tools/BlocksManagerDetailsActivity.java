@@ -27,6 +27,8 @@ import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.SearchView;
@@ -36,6 +38,7 @@ import androidx.core.view.MenuItemCompat;
 
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.CircularProgressIndicator;
 import com.google.gson.JsonParseException;
@@ -57,6 +60,7 @@ import dev.sketchlibx.filepicker.FilePickerCallback;
 import dev.sketchlibx.filepicker.FilePickerDialogFragment;
 import dev.sketchlibx.filepicker.FilePickerOptions;
 import mod.hey.studios.util.Helper;
+import neo.sketchware.ai.BlockGenerationActivity;
 import pro.sketchware.R;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.PropertiesUtil;
@@ -81,12 +85,12 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
     private Toolbar toolbar;
     private ListView block_list;
     private LinearLayout background;
-    private com.google.android.material.floatingactionbutton.FloatingActionButton fab_button;
+    private FloatingActionButton fab_button;
     private CircularProgressIndicator loadingIndicator;
     private TextView emptySearchState;
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private androidx.activity.result.ActivityResultLauncher<Intent> generationLauncher;
+    private ActivityResultLauncher<Intent> generationLauncher;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -100,7 +104,7 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
         emptySearchState = findViewById(R.id.emptySearchState);
 
         generationLauncher = registerForActivityResult(
-                new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+                new ActivityResultContracts.StartActivityForResult(),
                 result -> {
                     if (result.getResultCode() == RESULT_OK && result.getData() != null) {
                         handleGenerationResult(result.getData());
@@ -176,13 +180,13 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
         title.setText("Generate Blocks with AI");
         title.setTextSize(20);
         title.setTypeface(null, Typeface.BOLD);
-        title.setTextColor(ThemeUtils.getColor(this, com.google.android.material.R.attr.colorOnSurface));
+        title.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnSurface));
         root.addView(title);
 
         TextView subtitle = new TextView(this);
         subtitle.setText("Describe an SDK/API/library or a group of related operations. AI will plan, then generate and validate the blocks on the next screen before you import anything.");
         subtitle.setTextSize(14);
-        subtitle.setTextColor(ThemeUtils.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant));
+        subtitle.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnSurfaceVariant));
         LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(-1, -2);
         subParams.setMargins(0, dp8, 0, dp16);
         subtitle.setLayoutParams(subParams);
@@ -200,8 +204,8 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
         card.setCardElevation(0);
         card.setRadius(dp8);
         card.setStrokeWidth((int) (1 * getResources().getDisplayMetrics().density));
-        card.setStrokeColor(ThemeUtils.getColor(this, com.google.android.material.R.attr.colorOutlineVariant));
-        card.setCardBackgroundColor(ThemeUtils.getColor(this, com.google.android.material.R.attr.colorSurfaceVariant));
+        card.setStrokeColor(ThemeUtils.getColor(this, R.attr.colorOutlineVariant));
+        card.setCardBackgroundColor(ThemeUtils.getColor(this, R.attr.colorSurfaceVariant));
 
         EditText promptInput = new EditText(this);
         promptInput.setHint("e.g. initialize, load, and show a Unity interstitial ad, with load/show callbacks");
@@ -211,8 +215,8 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
         promptInput.setMinLines(4);
         promptInput.setMaxLines(10);
         promptInput.setGravity(Gravity.TOP | Gravity.START);
-        promptInput.setTextColor(ThemeUtils.getColor(this, com.google.android.material.R.attr.colorOnSurface));
-        promptInput.setHintTextColor(ThemeUtils.getColor(this, com.google.android.material.R.attr.colorOutline));
+        promptInput.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnSurface));
+        promptInput.setHintTextColor(ThemeUtils.getColor(this, R.attr.colorOutline));
         card.addView(promptInput, new ViewGroup.LayoutParams(-1, -2));
         root.addView(card, new LinearLayout.LayoutParams(-1, -2));
 
@@ -243,10 +247,10 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
             }
         }
 
-        Intent intent = new Intent(this, neo.sketchware.ai.BlockGenerationActivity.class);
-        intent.putExtra(neo.sketchware.ai.BlockGenerationActivity.EXTRA_TOPIC, topic);
-        intent.putExtra(neo.sketchware.ai.BlockGenerationActivity.EXTRA_PROMPT, prompt);
-        intent.putExtra(neo.sketchware.ai.BlockGenerationActivity.EXTRA_EXISTING_NAMES, existingNames.toString());
+        Intent intent = new Intent(this, BlockGenerationActivity.class);
+        intent.putExtra(BlockGenerationActivity.EXTRA_TOPIC, topic);
+        intent.putExtra(BlockGenerationActivity.EXTRA_PROMPT, prompt);
+        intent.putExtra(BlockGenerationActivity.EXTRA_EXISTING_NAMES, existingNames.toString());
         generationLauncher.launch(intent);
     }
 
@@ -257,7 +261,7 @@ public class BlocksManagerDetailsActivity extends BaseAppCompatActivity {
      * _importBlocks() accept/reject checklist - reused rather than rebuilt, same as before.
      */
     private void handleGenerationResult(Intent data) {
-        String json = data.getStringExtra(neo.sketchware.ai.BlockGenerationActivity.EXTRA_RESULT_BLOCKS_JSON);
+        String json = data.getStringExtra(BlockGenerationActivity.EXTRA_RESULT_BLOCKS_JSON);
         if (json == null) return;
 
         JSONArray blocksArray;

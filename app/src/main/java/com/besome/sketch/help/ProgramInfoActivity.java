@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -25,6 +26,8 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import a.a.a.GB;
 import a.a.a.bB;
@@ -197,7 +200,6 @@ public class ProgramInfoActivity extends BaseAppCompatActivity {
         addSingleLineItem(ITEM_OPEN_SOURCE_LICENSES, R.string.program_information_title_open_source_license, true);
     }
     
-    // Core Update Checking Logic using GitHub API
     private void checkForUpdates() {
         if (!GB.h(getApplicationContext())) {
             bB.a(getApplicationContext(), Helper.getResString(R.string.common_message_check_network), bB.TOAST_NORMAL).show();
@@ -211,66 +213,117 @@ public class ProgramInfoActivity extends BaseAppCompatActivity {
                 .show();
 
         new Thread(() -> {
+            HttpURLConnection connection = null;
             try {
                 URL url = new URL("https://api.github.com/repos/sketchlibx/SketchwareNeo/releases/latest");
-                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                conn.setRequestMethod("GET");
-                conn.setRequestProperty("Accept", "application/vnd.github.v3+json");
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setRequestMethod("GET");
+                connection.setRequestProperty("Accept", "application/vnd.github.v3+json");
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(15000);
 
-                if (conn.getResponseCode() == 200) {
-                    BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
-                    StringBuilder response = new StringBuilder();
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        response.append(line);
-                    }
-                    reader.close();
-
-                    JSONObject json = new JSONObject(response.toString());
-                    String latestVersion = json.getString("tag_name");
-                    JSONArray assets = json.getJSONArray("assets");
-                    
-                    String tempDownloadUrl = null;
-                    String tempFileName = "SketchwareNeo_Update.apk";
-                    
-                    if (assets.length() > 0) {
-                        JSONObject asset = assets.getJSONObject(0);
-                        tempDownloadUrl = asset.getString("browser_download_url");
-                        tempFileName = asset.getString("name");
-                    }
-
-                    String currentVersion = GB.e(getApplicationContext());
-                    
-                    String curVerClean = currentVersion.replaceAll("[^0-9.]", "");
-                    String latestVerClean = latestVersion.replaceAll("[^0-9.]", "");
-
-                    final String finalDownloadUrl = tempDownloadUrl;
-                    final String finalFileName = tempFileName;
-
+                int responseCode = connection.getResponseCode();
+                if (responseCode != HttpURLConnection.HTTP_OK) {
                     runOnUiThread(() -> {
-                        loadingDialog.dismiss();
-                        if (!curVerClean.equals(latestVerClean) && finalDownloadUrl != null) {
-                            showUpdateDialog(latestVersion, finalDownloadUrl, finalFileName);
-                        } else {
-                            bB.a(getApplicationContext(), "You are using the latest version", bB.TOAST_NORMAL).show();
-                        }
-                    });
-                } else {
-                
-                final int responseCode = conn.getResponseCode();
-                
-                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
                         loadingDialog.dismiss();
                         SketchwareUtil.toastError("Failed to check updates. Error code: " + responseCode);
                     });
+                    return;
                 }
-            } catch (Exception e) {
+
+                StringBuilder response = new StringBuilder();
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream()))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) response.append(line);
+                }
+
+                JSONObject json = new JSONObject(response.toString());
+                String latestVersion = json.optString("tag_name", "").trim();
+                JSONArray assets = json.optJSONArray("assets");
+                String downloadUrl = null;
+                String fileName = "SketchwareNeo_Update.apk";
+                if (assets != null) {
+                    for (int i = 0; i < assets.length(); i++) {
+                        JSONObject asset = assets.optJSONObject(i);
+                        if (asset == null) continue;
+                        String name = asset.optString("name", "");
+                        String urlValue = asset.optString("browser_download_url", "");
+                        if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk") || urlValue.isEmpty()) continue;
+                        if (downloadUrl == null) {
+                            downloadUrl = urlValue;
+                            fileName = name;
+                        }
+                        String apiFlavor = Build.VERSION.SDK_INT >= 33 ? "api33" : "api26";
+                        if (name.toLowerCase(java.util.Locale.ROOT).contains(apiFlavor)) {
+                            downloadUrl = urlValue;
+                            fileName = name;
+                            break;
+                        }
+                    }
+                }
+
+                String currentVersion = getInstalledVersionName();
+                String selectedUrl = downloadUrl;
+                String selectedFile = fileName;
+                boolean newer = isVersionNewer(latestVersion, currentVersion);
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     loadingDialog.dismiss();
-                    SketchwareUtil.toastError("Error checking updates: " + e.getMessage());
+                    if (newer && selectedUrl != null) {
+                        showUpdateDialog(latestVersion, selectedUrl, selectedFile);
+                    } else if (newer) {
+                        bB.a(getApplicationContext(), "A newer version was found, but no compatible APK asset is attached.", bB.TOAST_NORMAL).show();
+                    } else {
+                        bB.a(getApplicationContext(), "You are using the latest version", bB.TOAST_NORMAL).show();
+                    }
                 });
+            } catch (Exception e) {
+                String message = e.getMessage() == null ? "Unknown error" : e.getMessage();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    loadingDialog.dismiss();
+                    SketchwareUtil.toastError("Error checking updates: " + message);
+                });
+            } finally {
+                if (connection != null) connection.disconnect();
             }
-        }).start();
+        }, "neo-update-check").start();
+    }
+
+    private String getInstalledVersionName() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (info.versionName != null && !info.versionName.trim().isEmpty()) return info.versionName.trim();
+        } catch (Exception ignored) {
+        }
+        return GB.e(getApplicationContext());
+    }
+
+    private static boolean isVersionNewer(String candidate, String installed) {
+        int[] candidateParts = parseVersion(candidate);
+        int[] installedParts = parseVersion(installed);
+        if (candidateParts == null || installedParts == null) return false;
+        for (int i = 0; i < Math.max(candidateParts.length, installedParts.length); i++) {
+            int left = i < candidateParts.length ? candidateParts[i] : 0;
+            int right = i < installedParts.length ? installedParts[i] : 0;
+            if (left != right) return left > right;
+        }
+        return false;
+    }
+
+    private static int[] parseVersion(String value) {
+        if (value == null) return null;
+        String normalized = value.trim().replaceFirst("(?i)^v", "");
+        Matcher matcher = Pattern.compile("^(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?(?:\\.(\\d+))?(?:[-/].*)?$").matcher(normalized);
+        if (!matcher.matches()) return null;
+        int[] parts = new int[4];
+        try {
+            for (int i = 0; i < parts.length; i++) parts[i] = matcher.group(i + 1) == null ? 0 : Integer.parseInt(matcher.group(i + 1));
+            return parts;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private void showUpdateDialog(String latestVersion, String downloadUrl, String fileName) {

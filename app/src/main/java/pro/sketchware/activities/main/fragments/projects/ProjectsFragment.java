@@ -20,6 +20,7 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.widget.SearchView;
 import androidx.core.view.MenuProvider;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.besome.sketch.adapters.ProjectsAdapter;
 import com.besome.sketch.design.DesignActivity;
@@ -42,6 +43,7 @@ import a.a.a.lC;
 import dev.chrisbanes.insetter.Insetter;
 import mod.hey.studios.project.ProjectTracker;
 import mod.hey.studios.project.backup.BackupRestoreManager;
+import neo.sketchware.ai.AiAgentSettingsActivity;
 import pro.sketchware.activities.importer.AndroidStudioImportActivity;
 import pro.sketchware.R;
 import pro.sketchware.activities.main.activities.MainActivity;
@@ -55,9 +57,9 @@ public class ProjectsFragment extends DA {
     private MyprojectsBinding binding;
     private ProjectsAdapter projectsAdapter;
     private final AtomicInteger refreshGeneration = new AtomicInteger();
-    
+
     private SearchView projectsSearchView;
-    
+
     public final ActivityResultLauncher<Intent> openProjectSettings = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == Activity.RESULT_OK) {
             Intent data = result.getData();
@@ -126,6 +128,19 @@ public class ProjectsFragment extends DA {
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup parent, Bundle savedInstanceState) {
         binding = MyprojectsBinding.inflate(inflater, parent, false);
+        projectsList.clear();
+        if (binding.loadingContainer != null) binding.loadingContainer.setVisibility(View.VISIBLE);
+        if (binding.myprojects != null) {
+            binding.myprojects.setVisibility(View.GONE);
+            binding.myprojects.setSaveEnabled(false);
+            binding.myprojects.setSaveFromParentEnabled(false);
+        }
+        if (binding.emptyContainer != null) binding.emptyContainer.setVisibility(View.GONE);
+        View nestedScroll = binding.getRoot().findViewById(R.id.nested_scroll);
+        if (nestedScroll != null) {
+            nestedScroll.setSaveEnabled(false);
+            nestedScroll.setSaveFromParentEnabled(false);
+        }
         return binding.getRoot();
     }
 
@@ -148,11 +163,18 @@ public class ProjectsFragment extends DA {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         preference = new DB(requireContext(), "project");
 
+        binding.swipeRefresh.setEnabled(true);
         binding.swipeRefresh.setOnRefreshListener(() -> refreshProjectsList());
+        View nestedScroll = binding.getRoot().findViewById(R.id.nested_scroll);
+        if (nestedScroll instanceof androidx.core.widget.NestedScrollView) {
+            ((androidx.core.widget.NestedScrollView) nestedScroll).setNestedScrollingEnabled(true);
+            ((androidx.core.widget.NestedScrollView) nestedScroll).scrollTo(0, 0);
+        }
 
+        projectsList.clear();
         projectsAdapter = new ProjectsAdapter(this, projectsList);
         binding.myprojects.setAdapter(projectsAdapter);
-        
+
         if (binding.loadingContainer != null) {
             binding.loadingContainer.setVisibility(View.VISIBLE);
             binding.myprojects.setVisibility(View.GONE);
@@ -161,7 +183,7 @@ public class ProjectsFragment extends DA {
 
         View btnAiAgents = binding.getRoot().findViewById(R.id.btn_home_ai_agents);
         if (btnAiAgents != null) {
-            btnAiAgents.setOnClickListener(v -> startActivity(new Intent(requireContext(), neo.sketchware.ai.AiSettingsActivity.class)));
+            btnAiAgents.setOnClickListener(v -> startActivity(new Intent(requireContext(), AiAgentSettingsActivity.class)));
         }
         View btnNewProject = binding.getRoot().findViewById(R.id.btn_home_new_project);
         if (btnNewProject != null) {
@@ -186,21 +208,21 @@ public class ProjectsFragment extends DA {
 
         setupMenu();
     }
-    
+
     public void openSearch() {
         if (projectsSearchView != null) {
             projectsSearchView.setIconified(false);
             projectsSearchView.requestFocusFromTouch();
         }
     }
-    
+
     private void setupMenu() {
         menuProvider = new MenuProvider() {
             @Override
             public void onCreateMenu(@NonNull Menu menu, @NonNull MenuInflater menuInflater) {
                 menuInflater.inflate(R.menu.projects_fragment_menu, menu);
                 MenuItem searchItem = menu.findItem(R.id.searchProjects);
-                
+
                 if (searchItem != null) {
                     projectsSearchView = (SearchView) searchItem.getActionView();
                     if (projectsSearchView != null) {
@@ -288,7 +310,7 @@ public class ProjectsFragment extends DA {
                         if (binding.loadingContainer != null) binding.loadingContainer.setVisibility(View.GONE);
                         if (binding.swipeRefresh != null) binding.swipeRefresh.setRefreshing(false);
                     } else if (binding.myprojects != null) {
-                        androidx.recyclerview.widget.RecyclerView projectList = binding.myprojects;
+                        RecyclerView projectList = binding.myprojects;
                         projectList.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
                             @Override
                             public boolean onPreDraw() {
@@ -367,7 +389,7 @@ public class ProjectsFragment extends DA {
         int storedValue = preference.a("sortBy", ProjectComparator.DEFAULT);
         if ((storedValue & ProjectComparator.SORT_BY_NAME) == ProjectComparator.SORT_BY_NAME) sortByName.setChecked(true);
         else if ((storedValue & ProjectComparator.SORT_BY_ID) == ProjectComparator.SORT_BY_ID) sortByID.setChecked(true);
-        
+
         if ((storedValue & ProjectComparator.SORT_ORDER_ASCENDING) == ProjectComparator.SORT_ORDER_ASCENDING) sortOrderAsc.setChecked(true);
         else if ((storedValue & ProjectComparator.SORT_ORDER_DESCENDING) == ProjectComparator.SORT_ORDER_DESCENDING) sortOrderDesc.setChecked(true);
 
@@ -378,7 +400,7 @@ public class ProjectsFragment extends DA {
             if (sortByID.isChecked()) sortValue |= ProjectComparator.SORT_BY_ID;
             if (sortOrderAsc.isChecked()) sortValue |= ProjectComparator.SORT_ORDER_ASCENDING;
             if (sortOrderDesc.isChecked()) sortValue |= ProjectComparator.SORT_ORDER_DESCENDING;
-            
+
             preference.a("sortBy", sortValue, true);
             v.dismiss();
             refreshProjectsList();

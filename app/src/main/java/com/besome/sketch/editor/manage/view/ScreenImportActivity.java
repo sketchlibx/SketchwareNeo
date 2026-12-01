@@ -57,6 +57,8 @@ import a.a.a.lC;
 import a.a.a.wq;
 import a.a.a.yB;
 import pro.sketchware.R;
+import pro.sketchware.databinding.ScreenImportPickerSheetBinding;
+import pro.sketchware.databinding.ItemScreenImportPickerBinding;
 
 /**
  * Translucent entry activity which shows the project/screen picker as a Material bottom sheet.
@@ -227,16 +229,17 @@ public class ScreenImportActivity extends BaseAppCompatActivity {
                                  String continueText, ArrayList<PickerItem> items,
                                  PickerSelectionListener onContinue) {
         filterGeneration.incrementAndGet();
-        View sheet = getLayoutInflater().inflate(R.layout.screen_import_picker_sheet, null, false);
-        ImageView headerImage = sheet.findViewById(R.id.picker_header_icon);
-        TextView titleView = sheet.findViewById(R.id.picker_title);
-        TextView subtitleView = sheet.findViewById(R.id.picker_subtitle);
-        TextInputLayout searchLayout = sheet.findViewById(R.id.picker_search_layout);
-        TextInputEditText searchInput = sheet.findViewById(R.id.picker_search_input);
-        RecyclerView recyclerView = sheet.findViewById(R.id.picker_recycler);
-        TextView emptyView = sheet.findViewById(R.id.picker_empty);
-        MaterialButton cancelButton = sheet.findViewById(R.id.picker_cancel);
-        MaterialButton continueButton = sheet.findViewById(R.id.picker_continue);
+        ScreenImportPickerSheetBinding sheetBinding = ScreenImportPickerSheetBinding.inflate(getLayoutInflater());
+        View sheet = sheetBinding.getRoot();
+        ImageView headerImage = sheetBinding.pickerHeaderIcon;
+        TextView titleView = sheetBinding.pickerTitle;
+        TextView subtitleView = sheetBinding.pickerSubtitle;
+        TextInputLayout searchLayout = sheetBinding.pickerSearchLayout;
+        TextInputEditText searchInput = sheetBinding.pickerSearchInput;
+        RecyclerView recyclerView = sheetBinding.pickerRecycler;
+        TextView emptyView = sheetBinding.pickerEmpty;
+        MaterialButton cancelButton = sheetBinding.pickerCancel;
+        MaterialButton continueButton = sheetBinding.pickerContinue;
 
         titleView.setText(title);
         subtitleView.setText(subtitle);
@@ -254,8 +257,6 @@ public class ScreenImportActivity extends BaseAppCompatActivity {
         PickerAdapter adapter = new PickerAdapter();
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
         recyclerView.setAdapter(adapter);
-        // Recycler list filtering uses DiffUtil and background filtering; removing default
-        // change animations avoids row flashes while the search text is changing rapidly.
         recyclerView.setItemAnimator(null);
         recyclerView.setPadding(dp(16), dp(8), dp(16), dp(8));
         recyclerView.setClipToPadding(false);
@@ -330,7 +331,6 @@ public class ScreenImportActivity extends BaseAppCompatActivity {
                         });
                     });
                 } catch (RuntimeException ignored) {
-                    // The Activity may already be finishing and its filter executor shut down.
                 }
             }
             @Override public void afterTextChanged(Editable s) { }
@@ -599,8 +599,9 @@ public class ScreenImportActivity extends BaseAppCompatActivity {
         @NonNull
         @Override
         public PickerViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            View view = getLayoutInflater().inflate(R.layout.item_screen_import_picker, parent, false);
-            return new PickerViewHolder(view);
+            ItemScreenImportPickerBinding row = ItemScreenImportPickerBinding.inflate(
+                    getLayoutInflater(), parent, false);
+            return new PickerViewHolder(row);
         }
 
         @Override
@@ -659,16 +660,16 @@ public class ScreenImportActivity extends BaseAppCompatActivity {
             final TextView badge;
             final RadioButton radio;
 
-            PickerViewHolder(@NonNull View itemView) {
-                super(itemView);
-                card = itemView.findViewById(R.id.picker_item_card);
-                icon = itemView.findViewById(R.id.picker_item_icon);
-                title = itemView.findViewById(R.id.picker_item_title);
-                subtitle = itemView.findViewById(R.id.picker_item_subtitle);
-                detail = itemView.findViewById(R.id.picker_item_detail);
-                badgeContainer = itemView.findViewById(R.id.picker_item_badge_container);
-                badge = itemView.findViewById(R.id.picker_item_badge);
-                radio = itemView.findViewById(R.id.picker_item_radio);
+            PickerViewHolder(@NonNull ItemScreenImportPickerBinding row) {
+                super(row.getRoot());
+                card = row.pickerItemCard;
+                icon = row.pickerItemIcon;
+                title = row.pickerItemTitle;
+                subtitle = row.pickerItemSubtitle;
+                detail = row.pickerItemDetail;
+                badgeContainer = row.pickerItemBadgeContainer;
+                badge = row.pickerItemBadge;
+                radio = row.pickerItemRadio;
                 radio.setClickable(false);
                 radio.setFocusable(false);
             }

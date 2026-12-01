@@ -2,8 +2,11 @@ package mod.hilal.saif.activities.tools;
 
 import static pro.sketchware.utility.GsonUtils.getGson;
 
+import android.content.Intent;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -38,6 +41,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import mod.hey.studios.code.settings.CodeHighlightingSettingsActivity;
+import mod.hey.studios.shizuku.ShizukuAccessActivity;
+import mod.hey.studios.shizuku.ShizukuActions;
 import mod.hey.studios.util.Helper;
 import mod.jbk.util.LogUtil;
 import pro.sketchware.R;
@@ -62,6 +68,7 @@ public class ConfigActivity extends BaseAppCompatActivity {
     public static final String SETTING_USE_NEW_VERSION_CONTROL = "use-new-version-control";
     public static final String SETTING_USE_ASD_HIGHLIGHTER = "use-asd-highlighter";
     public static final String SETTING_CRITICAL_UPDATE_REMINDER = "critical-update-reminder";
+    public static final String SETTING_FLOATING_PROGRESS_WINDOW = "floating-progress-window";
     
     public static final String SETTING_BLOCKMANAGER_DIRECTORY_PALETTE_FILE_PATH = "palletteDir";
     public static final String SETTING_BLOCKMANAGER_DIRECTORY_BLOCK_FILE_PATH = "blockDir";
@@ -139,7 +146,7 @@ public class ConfigActivity extends BaseAppCompatActivity {
                 SETTING_USE_NEW_VERSION_CONTROL, SETTING_USE_ASD_HIGHLIGHTER, SETTING_BLOCKMANAGER_DIRECTORY_PALETTE_FILE_PATH,
                 SETTING_BLOCKMANAGER_DIRECTORY_BLOCK_FILE_PATH, SETTING_TREE_VIEW, SETTING_JAVA_TREE_VIEW,
                 SETTING_ASSETS_TREE_VIEW, SETTING_CPP_TREE_VIEW, SETTING_RESOURCE_TREE_VIEW, SETTING_GIT_DIRECT_PUSH,
-                SETTING_NEW_MOREBLOCK_CREATOR);
+                SETTING_NEW_MOREBLOCK_CREATOR, SETTING_FLOATING_PROGRESS_WINDOW);
 
         for (String key : keys) {
             settings.put(key, getDefaultValue(key));
@@ -152,7 +159,7 @@ public class ConfigActivity extends BaseAppCompatActivity {
             case SETTING_ALWAYS_SHOW_BLOCKS, SETTING_ROOT_AUTO_INSTALL_PROJECTS, SETTING_SHOW_BUILT_IN_BLOCKS,
                  SETTING_SHOW_EVERY_SINGLE_BLOCK, SETTING_USE_NEW_VERSION_CONTROL, SETTING_USE_ASD_HIGHLIGHTER, 
                  SETTING_TREE_VIEW, SETTING_JAVA_TREE_VIEW, SETTING_ASSETS_TREE_VIEW, SETTING_CPP_TREE_VIEW, SETTING_RESOURCE_TREE_VIEW, 
-                 SETTING_GIT_DIRECT_PUSH, SETTING_NEW_MOREBLOCK_CREATOR,
+                 SETTING_GIT_DIRECT_PUSH, SETTING_NEW_MOREBLOCK_CREATOR, SETTING_FLOATING_PROGRESS_WINDOW,
                  SETTING_SHIZUKU_AUTO_INSTALL, SETTING_SHIZUKU_AUTO_OPEN -> false;
             case SETTING_BACKUP_DIRECTORY -> "/.sketchware/backups/";
             case SETTING_ROOT_AUTO_OPEN_AFTER_INSTALLING -> true;
@@ -194,11 +201,16 @@ public class ConfigActivity extends BaseAppCompatActivity {
                 createSwitchPreference(R.drawable.ic_mtrl_puzzle, "New Moreblock Creator", "Use the redesigned Material 3 creator when adding Moreblocks", SETTING_NEW_MOREBLOCK_CREATOR)
         ));
         
+        content.addView(createCategoryHeader("Build Experience"));
+        content.addView(createPreferenceCard(
+                createSwitchPreference(R.drawable.ic_mtrl_sync, "Floating Build Progress", "Show build progress in a small overlay when you leave the editor. Requires display-over-other-apps permission.", SETTING_FLOATING_PROGRESS_WINDOW)
+        ));
+
         content.addView(createCategoryHeader("Code Editor"));
         content.addView(createPreferenceCard(
                 createActionPreference(R.drawable.ic_mtrl_code, "Code Highlighting", "Set colors for Java, XML and Gradle", v ->
-                        startActivity(new android.content.Intent(this,
-                                mod.hey.studios.code.settings.CodeHighlightingSettingsActivity.class)), null)
+                        startActivity(new Intent(this,
+                                CodeHighlightingSettingsActivity.class)), null)
         ));
 
         content.addView(createCategoryHeader("Project Explorer"));
@@ -224,7 +236,7 @@ public class ConfigActivity extends BaseAppCompatActivity {
                 createSwitchPreference(R.drawable.ic_mtrl_code, "Auto Install Projects (Root)", "Silently install compiled APKs using root access", SETTING_ROOT_AUTO_INSTALL_PROJECTS),
                 createSwitchPreference(R.drawable.ic_mtrl_apk_install, "Auto Open App", "Launch application immediately after install", SETTING_ROOT_AUTO_OPEN_AFTER_INSTALLING),
                 createActionPreference(R.drawable.ic_mtrl_android, "Shizuku Access", "Connect Shizuku or Sui and grant permission", v ->
-                        startActivity(new android.content.Intent(this, mod.hey.studios.shizuku.ShizukuAccessActivity.class)), null),
+                        startActivity(new Intent(this, ShizukuAccessActivity.class)), null),
                 createSwitchPreference(R.drawable.ic_mtrl_apk_install, "Auto Install with Shizuku", "Install compiled APKs through Shizuku or Sui", SETTING_SHIZUKU_AUTO_INSTALL),
                 createSwitchPreference(R.drawable.ic_mtrl_android, "Auto Open with Shizuku", "Launch the installed app through Shizuku", SETTING_SHIZUKU_AUTO_OPEN)
         ));
@@ -242,12 +254,12 @@ public class ConfigActivity extends BaseAppCompatActivity {
     }
 
     private MaterialCardView createPreferenceCard(View... items) {
-        MaterialCardView card = new MaterialCardView(this, null, com.google.android.material.R.attr.materialCardViewFilledStyle);
+        MaterialCardView card = new MaterialCardView(this, null, R.attr.materialCardViewFilledStyle);
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cardParams.setMargins(SketchwareUtil.dpToPx(16), 0, SketchwareUtil.dpToPx(16), SketchwareUtil.dpToPx(16));
         card.setLayoutParams(cardParams);
         
-        card.setCardBackgroundColor(ThemeUtils.getColor(this, com.google.android.material.R.attr.colorSurfaceContainer)); 
+        card.setCardBackgroundColor(ThemeUtils.getColor(this, R.attr.colorSurfaceContainer)); 
         card.setClipChildren(true);
 
         LinearLayout cardContent = new LinearLayout(this);
@@ -261,7 +273,7 @@ public class ConfigActivity extends BaseAppCompatActivity {
                 LinearLayout.LayoutParams divParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, SketchwareUtil.dpToPx(1));
                 divParams.setMargins(SketchwareUtil.dpToPx(56), 0, 0, 0);
                 divider.setLayoutParams(divParams);
-                divider.setBackgroundColor(ThemeUtils.getColor(this, com.google.android.material.R.attr.colorOutlineVariant));
+                divider.setBackgroundColor(ThemeUtils.getColor(this, R.attr.colorOutlineVariant));
                 cardContent.addView(divider);
             }
         }
@@ -316,11 +328,20 @@ public class ConfigActivity extends BaseAppCompatActivity {
         row.setOnClickListener(v -> mSwitch.toggle());
 
         mSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (prefKey.equals(SETTING_FLOATING_PROGRESS_WINDOW) && isChecked
+                    && !Settings.canDrawOverlays(this)) {
+                ds.putBoolean(prefKey, false);
+                mSwitch.setChecked(false);
+                Snackbar.make(binding.getRoot(), "Allow display over other apps to enable floating progress", BaseTransientBottomBar.LENGTH_LONG).show();
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+                return;
+            }
             if ((prefKey.equals(SETTING_SHIZUKU_AUTO_INSTALL) || prefKey.equals(SETTING_SHIZUKU_AUTO_OPEN))
-                    && isChecked && !mod.hey.studios.shizuku.ShizukuActions.hasPermission()) {
+                    && isChecked && !ShizukuActions.hasPermission()) {
                 mSwitch.setChecked(false);
                 Snackbar.make(binding.getRoot(), "Grant Shizuku permission first", BaseTransientBottomBar.LENGTH_SHORT).show();
-                startActivity(new android.content.Intent(this, mod.hey.studios.shizuku.ShizukuAccessActivity.class));
+                startActivity(new Intent(this, ShizukuAccessActivity.class));
                 return;
             }
             if (prefKey.equals(SETTING_ROOT_AUTO_INSTALL_PROJECTS) && isChecked) {

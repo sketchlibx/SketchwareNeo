@@ -1,5 +1,6 @@
 package neo.sketchware.ai;
 
+import neo.sketchware.diagnostics.CrashDiagnostics;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -26,11 +27,13 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import pro.sketchware.R;
+import pro.sketchware.utility.ThemeUtils;
 
 public class BlockGenerationActivity extends BaseAppCompatActivity {
 
@@ -171,7 +174,7 @@ public class BlockGenerationActivity extends BaseAppCompatActivity {
     }
 
     private List<List<BlockPlanEntry>> buildChunks(List<BlockPlanEntry> entries) {
-        Map<String, List<BlockPlanEntry>> byCategory = new java.util.LinkedHashMap<>();
+        Map<String, List<BlockPlanEntry>> byCategory = new LinkedHashMap<>();
         for (BlockPlanEntry e : entries) {
             byCategory.computeIfAbsent(e.category, k -> new ArrayList<>()).add(e);
         }
@@ -249,6 +252,7 @@ public class BlockGenerationActivity extends BaseAppCompatActivity {
             JSONObject root = new JSONObject(jsonText.substring(start, end + 1));
             blocksArray = root.getJSONArray("blocks");
         } catch (JSONException e) {
+            CrashDiagnostics.record("ai_agent_create_block", e);
             retryOrSkipChunk("The response must match {\"blocks\":[...]}; the JSON could not be parsed.");
             return;
         }
@@ -333,6 +337,8 @@ public class BlockGenerationActivity extends BaseAppCompatActivity {
     }
 
     private void retryOrSkipChunk(String reason) {
+        CrashDiagnostics.log("ai_agent_create_block", "Generated block batch failed validation; batch="
+                + (currentChunkIndex + 1) + "; attempt=" + (currentChunkAttempts + 1));
         if (currentChunkAttempts < MAX_AUTO_CHUNK_RETRIES) {
             currentChunkAttempts++;
             currentChunkRepairHint = "The previous attempt failed validation: " + reason;
@@ -436,7 +442,7 @@ public class BlockGenerationActivity extends BaseAppCompatActivity {
 
         void updateData() {
             rows.clear();
-            Map<String, List<JSONObject>> byCategory = new java.util.LinkedHashMap<>();
+            Map<String, List<JSONObject>> byCategory = new LinkedHashMap<>();
             for (JSONObject b : validBlocks) {
                 BlockPlanEntry entry = findPlanEntry(b.optString("name"));
                 String category = entry != null ? entry.category : "Other";
@@ -478,7 +484,7 @@ public class BlockGenerationActivity extends BaseAppCompatActivity {
                 TextView tv = new TextView(parent.getContext());
                 int pad = (int) (16 * parent.getContext().getResources().getDisplayMetrics().density);
                 tv.setPadding(pad, pad / 2, pad, pad / 2);
-                tv.setTextColor(pro.sketchware.utility.ThemeUtils.getColor(parent.getContext(), R.attr.colorError));
+                tv.setTextColor(ThemeUtils.getColor(parent.getContext(), R.attr.colorError));
                 return new SimpleTextHolder(tv);
             } else {
                 TextView tv = new TextView(parent.getContext());
@@ -486,7 +492,7 @@ public class BlockGenerationActivity extends BaseAppCompatActivity {
                 int padV = (int) (12 * parent.getContext().getResources().getDisplayMetrics().density);
                 tv.setPadding(padH, padV, padH, padV / 2);
                 tv.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleSmall);
-                tv.setTextColor(pro.sketchware.utility.ThemeUtils.getColor(parent.getContext(), R.attr.colorPrimary));
+                tv.setTextColor(ThemeUtils.getColor(parent.getContext(), R.attr.colorPrimary));
                 return new SimpleTextHolder(tv);
             }
         }

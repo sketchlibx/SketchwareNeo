@@ -23,6 +23,7 @@ import com.google.gson.JsonSerializer;
 import com.google.gson.reflect.TypeToken;
 
 import org.json.JSONArray;
+import org.json.JSONTokener;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
@@ -32,16 +33,20 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Array;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -51,10 +56,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
+
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 
 import a.a.a.eC;
 import a.a.a.hC;
@@ -65,18 +75,30 @@ import pro.sketchware.utility.FilePathUtil;
 public final class ScreenPackageManager {
     public static final String FILE_EXTENSION = ".swnscreen";
     public static final String MIME_TYPE = "application/vnd.sketchware-neo.screen+zip";
+    public static final String CUSTOM_VIEW_FILE_EXTENSION = ".swnview";
+    public static final String CUSTOM_VIEW_MIME_TYPE = "application/vnd.sketchware-neo.custom-view+zip";
     private static final String FORMAT_ID = "SketchwareNeoScreenPackage";
-    private static final int SCHEMA_VERSION = 1;
+    private static final int SCHEMA_VERSION = 2;
+    private static final int LEGACY_SCHEMA_VERSION = 1;
+    private static final String ENCRYPTION_ALGORITHM = "AES/CBC/PKCS5Padding";
+    private static final byte[] LEGACY_KEY = "sketchwaresecure".getBytes(StandardCharsets.UTF_8);
     private static final long MAX_ARCHIVE_BYTES = 64L * 1024L * 1024L;
     private static final long MAX_TOTAL_EXPANDED_BYTES = 32L * 1024L * 1024L;
     private static final int MAX_ENTRY_BYTES = 8 * 1024 * 1024;
+    private static final int MAX_ENCRYPTED_ENTRY_BYTES = MAX_ENTRY_BYTES + 32;
     private static final int MAX_SCREENS = 50;
     private static final int MAX_JAVA_FILES = 200;
     private static final long MAX_JAVA_BYTES = 8L * 1024L * 1024L;
-    private static final java.util.regex.Pattern SCREEN_NAME = java.util.regex.Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,99}");
-    private static final java.util.regex.Pattern JAVA_RELATIVE_PATH = java.util.regex.Pattern.compile("[A-Za-z0-9_.\\-/]{1,240}\\.java");
-    private static final Set<String> ALL_DATA_FIELDS = Set.of("c", "d", "e", "f", "g", "h", "i", "j");
-    private static final Set<String> VISUAL_DATA_FIELDS = Set.of("c", "h", "j");
+    private static final Pattern SCREEN_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,99}");
+    private static final Pattern JAVA_RELATIVE_PATH = Pattern.compile("[A-Za-z0-9_.\\-/]{1,240}\\.java");
+    private static final Set<String> ALL_DATA_FIELDS = stringSet("c", "d", "e", "f", "g", "h", "i", "j");
+    private static final Set<String> VISUAL_DATA_FIELDS = stringSet("c", "h", "j");
+    private static Set<String> stringSet(String... values) {
+        HashSet<String> result = new HashSet<>();
+        Collections.addAll(result, values);
+        return Collections.unmodifiableSet(result);
+    }
+
     private static final Gson GSON = new GsonBuilder()
             .excludeFieldsWithoutExposeAnnotation()
             .registerTypeAdapter(Pair.class, new PairAdapter())
@@ -114,6 +136,15 @@ public final class ScreenPackageManager {
             this.typeLabel = typeLabel;
             this.description = description;
             this.index = index;
+        }
+    }
+
+    public static final class CustomViewPackageContent {
+        public final String fileName;
+        public final List<ViewBean> views;
+        CustomViewPackageContent(String fileName, List<ViewBean> views) {
+            this.fileName = fileName;
+            this.views = Collections.unmodifiableList(new ArrayList<>(views));
         }
     }
 
@@ -207,12 +238,18 @@ public final class ScreenPackageManager {
         }
         Map<String, ProjectFileBean> activityByName = new LinkedHashMap<>();
         for (ProjectFileBean bean : registry.b()) {
-            if (bean != null && bean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY && !isBlank(bean.fileName)) activityByName.put(bean.fileName, bean);
+            if (bean != null && isPackageScreenType(bean.fileType) && !isBlank(bean.fileName)) {
+                activityByName.put(bean.fileName, bean);
+            }
         }
         LinkedHashSet<String> uniqueNames = new LinkedHashSet<>();
         for (String name : selectedNames) {
             if (isBlank(name) || !uniqueNames.add(name)) throw new IllegalArgumentException("The export selection contains an invalid or duplicate screen.");
             ProjectFileBean bean = activityByName.get(name);
+            if (bean == null && "main".equals(name)) {
+                bean = new ProjectFileBean(0, "main");
+                activityByName.put(name, bean);
+            }
             if (bean == null) throw new IOException("Screen '" + name + "' is no longer in this project. Refresh the list and try again.");
         }
 
@@ -222,6 +259,7 @@ public final class ScreenPackageManager {
         JSONObject manifest = new JSONObject();
         manifest.put("format", FORMAT_ID);
         manifest.put("schemaVersion", SCHEMA_VERSION);
+        manifest.put("encryption", "sketchware-aes-cbc-v1");
         manifest.put("includesLogic", safeOptions.includeLogic);
         manifest.put("includesJavaSources", safeOptions.includeJavaSources);
         manifest.put("exportedAtEpochMs", System.currentTimeMillis());
@@ -246,7 +284,7 @@ public final class ScreenPackageManager {
                 byte[] screenBytes = screenJson.toString().getBytes(StandardCharsets.UTF_8);
                 expandedBytes += screenBytes.length;
                 if (expandedBytes > MAX_TOTAL_EXPANDED_BYTES) throw new IOException("The selected screens exceed the 32 MB expanded package limit.");
-                putZipEntry(zip, entryName, screenBytes);
+                putZipEntry(zip, entryName, encryptPackageBytes(screenBytes));
 
                 JSONObject descriptor = beanToJson(source);
                 descriptor.put("index", index);
@@ -263,7 +301,7 @@ public final class ScreenPackageManager {
                     String entryName = "java/" + source.relativePath;
                     expandedBytes += source.contents.length;
                     if (expandedBytes > MAX_TOTAL_EXPANDED_BYTES) throw new IOException("The selected screens and Java sources exceed the 32 MB expanded package limit.");
-                    putZipEntry(zip, entryName, source.contents);
+                    putZipEntry(zip, entryName, encryptPackageBytes(source.contents));
                     javaEntryNames.add(source.relativePath);
                 }
             }
@@ -285,6 +323,189 @@ public final class ScreenPackageManager {
         return output;
     }
 
+    /** Export one reusable custom view with encrypted view data and a non-sensitive manifest. */
+    public static File createCustomViewExportFile(Context context, String projectId, String customViewName) throws Exception {
+        if (context == null || isBlank(projectId) || isBlank(customViewName)
+                || !SCREEN_NAME.matcher(customViewName).matches()) {
+            throw new IllegalArgumentException("Choose a valid custom view to export.");
+        }
+        hC registry = jC.b(projectId);
+        eC data = jC.a(projectId);
+        if (registry == null || registry.c() == null || data == null) {
+            throw new IOException("The project's custom view registry or data could not be loaded.");
+        }
+        ProjectFileBean selected = null;
+        for (ProjectFileBean bean : registry.c()) {
+            if (bean != null && bean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_CUSTOM_VIEW
+                    && customViewName.equals(bean.fileName)) {
+                selected = bean;
+                break;
+            }
+        }
+        if (selected == null) throw new IOException("This custom view no longer exists. Refresh the list and try again.");
+
+        ArrayList<ViewBean> views = data.d(selected.getXmlName());
+        if (views == null) views = new ArrayList<>();
+        if (views.size() > 1000) throw new IOException("This custom view contains too many components to export.");
+        String viewJson = GSON.toJson(views);
+        byte[] payloadBytes = viewJson.getBytes(StandardCharsets.UTF_8);
+        if (payloadBytes.length > MAX_ENTRY_BYTES) throw new IOException("This custom view exceeds the 8 MB export limit.");
+
+        File outputDirectory = new File(context.getCacheDir(), "custom-view-package-export");
+        ensureDirectory(outputDirectory);
+        File output = new File(outputDirectory, "custom-view-" + System.currentTimeMillis() + CUSTOM_VIEW_FILE_EXTENSION);
+        JSONObject manifest = new JSONObject();
+        manifest.put("format", "SketchwareNeoCustomViewPackage");
+        manifest.put("schemaVersion", 1);
+        manifest.put("encryption", "sketchware-aes-cbc-v1");
+        manifest.put("exportedAtEpochMs", System.currentTimeMillis());
+        JSONArray descriptors = new JSONArray();
+        JSONObject descriptor = new JSONObject();
+        descriptor.put("fileName", selected.fileName);
+        descriptor.put("fileType", selected.fileType);
+        descriptor.put("entry", "custom_views/view_0.json");
+        descriptors.put(descriptor);
+        manifest.put("customViews", descriptors);
+
+        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(output))) {
+            putZipEntry(zip, "custom_views/view_0.json", encryptPackageBytes(payloadBytes));
+            byte[] manifestBytes = manifest.toString().getBytes(StandardCharsets.UTF_8);
+            if (manifestBytes.length > 1024 * 1024) throw new IOException("The custom view manifest is too large.");
+            putZipEntry(zip, "manifest.json", manifestBytes);
+        } catch (Exception exception) {
+            if (output.exists()) output.delete();
+            throw exception;
+        }
+        if (!output.isFile() || output.length() <= 0 || output.length() > MAX_ARCHIVE_BYTES) {
+            output.delete();
+            throw new IOException("The custom view export was empty or exceeded the package size limit.");
+        }
+        return output;
+    }
+
+    /** Read and validate one encrypted custom-view package exported by this app. */
+    public static CustomViewPackageContent readCustomViewPackage(File file) throws Exception {
+        if (file == null || !file.isFile() || file.length() <= 0 || file.length() > MAX_ARCHIVE_BYTES) {
+            throw new IOException("Choose a valid .swnview file smaller than 64 MB.");
+        }
+        try (ZipFile zip = new ZipFile(file)) {
+            Set<String> archiveEntries = new HashSet<>();
+            Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (entry == null || entry.isDirectory()) {
+                    throw new IOException("The custom view package contains an unexpected directory entry.");
+                }
+                String entryName = entry.getName();
+                if (!"manifest.json".equals(entryName)
+                        && !"custom_views/view_0.json".equals(entryName)) {
+                    throw new IOException("The custom view package contains an unexpected archive entry.");
+                }
+                if (!archiveEntries.add(entryName)) {
+                    throw new IOException("The custom view package contains a duplicate archive entry.");
+                }
+                if (entry.getSize() > MAX_ENCRYPTED_ENTRY_BYTES) {
+                    throw new IOException("The custom view package contains an oversized entry.");
+                }
+            }
+            if (archiveEntries.size() != 2
+                    || !archiveEntries.contains("manifest.json")
+                    || !archiveEntries.contains("custom_views/view_0.json")) {
+                throw new IOException("This file is not a complete Sketchware Neo custom-view package.");
+            }
+            ZipEntry manifestEntry = zip.getEntry("manifest.json");
+            ZipEntry viewEntry = zip.getEntry("custom_views/view_0.json");
+            if (manifestEntry == null || viewEntry == null) {
+                throw new IOException("This file is not a complete Sketchware Neo custom-view package.");
+            }
+            byte[] manifestBytes = readBounded(zip.getInputStream(manifestEntry), 1024 * 1024);
+            JSONObject manifest = new JSONObject(new String(manifestBytes, StandardCharsets.UTF_8));
+            if (!"SketchwareNeoCustomViewPackage".equals(manifest.optString("format"))
+                    || manifest.optInt("schemaVersion", -1) != 1
+                    || !"sketchware-aes-cbc-v1".equals(manifest.optString("encryption"))) {
+                throw new IOException("Unsupported custom-view package format or encryption method.");
+            }
+            JSONArray descriptors = manifest.optJSONArray("customViews");
+            if (descriptors == null || descriptors.length() != 1) throw new IOException("The package must contain exactly one custom view.");
+            JSONObject descriptor = descriptors.optJSONObject(0);
+            if (descriptor == null || !"custom_views/view_0.json".equals(descriptor.optString("entry"))
+                    || descriptor.optInt("fileType", -1) != ProjectFileBean.PROJECT_FILE_TYPE_CUSTOM_VIEW) {
+                throw new IOException("Invalid custom-view descriptor in package manifest.");
+            }
+            String fileName = descriptor.optString("fileName", "");
+            if (!SCREEN_NAME.matcher(fileName).matches()) throw new IOException("The custom-view name in this package is invalid.");
+            byte[] encrypted = readBounded(zip.getInputStream(viewEntry), MAX_ENCRYPTED_ENTRY_BYTES);
+            byte[] clear = decryptPackageBytes(encrypted);
+            if (clear.length > MAX_ENTRY_BYTES) throw new IOException("The custom-view data exceeds the package size limit.");
+            Type listType = new TypeToken<ArrayList<ViewBean>>() {}.getType();
+            ArrayList<ViewBean> views = GSON.fromJson(new String(clear, StandardCharsets.UTF_8), listType);
+            if (views == null || views.size() > 1000) throw new IOException("The custom-view data is invalid or contains too many components.");
+            for (ViewBean view : views) {
+                if (view == null || view.type < 0 || view.type >= 19 || isBlank(view.id) || view.id.length() > 100) {
+                    throw new IOException("The custom-view package contains an invalid component.");
+                }
+            }
+            return new CustomViewPackageContent(fileName, views);
+        }
+    }
+
+    /** Import a validated custom view without overwriting any existing project file. */
+    public static Result importCustomView(Context context, String projectId, String requestedName,
+                                          CustomViewPackageContent content) {
+        if (context == null || isBlank(projectId) || content == null || isBlank(requestedName)
+                || !SCREEN_NAME.matcher(requestedName.trim()).matches()) {
+            return failure("Enter a valid custom-view name using letters, numbers and underscores.");
+        }
+        String targetName = requestedName.trim();
+        hC registry = jC.b(projectId);
+        eC data = jC.a(projectId);
+        if (registry == null || registry.b() == null || registry.c() == null || data == null) {
+            return failure("The target project's view registry or data could not be loaded.");
+        }
+        if (containsFile(registry.b(), targetName) || containsFile(registry.c(), targetName)) {
+            return failure("A project file named '" + targetName + "' already exists. Choose a different name.");
+        }
+        ProjectFileBean bean = new ProjectFileBean(ProjectFileBean.PROJECT_FILE_TYPE_CUSTOM_VIEW, targetName);
+        boolean registryChanged = false;
+        boolean dataChanged = false;
+        try {
+            ArrayList<ViewBean> safeViews = GSON.fromJson(GSON.toJson(content.views), new TypeToken<ArrayList<ViewBean>>() {}.getType());
+            if (safeViews == null) safeViews = new ArrayList<>();
+            registry.a(bean);
+            registryChanged = true;
+            dataChanged = true;
+            for (ViewBean view : safeViews) {
+                data.a(bean.getXmlName(), view);
+            }
+            registry.l();
+            registry.j();
+            data.a(registry);
+            saveScreenData(data);
+            return new Result(true, "Imported custom view '" + targetName + "'. You can now use it in this project.", null);
+        } catch (Exception exception) {
+            boolean rollbackOk = true;
+            try {
+                if (registryChanged) {
+                    registry.b(bean.fileType, bean.fileName);
+                    registry.l();
+                    registry.j();
+                }
+                if (dataChanged) {
+                    Field layoutField = findField(data.getClass(), "c");
+                    if (layoutField != null) {
+                        layoutField.setAccessible(true);
+                        Object map = layoutField.get(data);
+                        if (map instanceof Map<?, ?>) ((Map<?, ?>) map).remove(bean.getXmlName());
+                    }
+                    saveScreenData(data);
+                }
+            } catch (Exception rollbackException) {
+                rollbackOk = false;
+            }
+            return failure((rollbackOk ? "The custom view could not be imported safely: " : "Import failed and rollback could not be confirmed: ") + safeMessage(exception));
+        }
+    }
+
     /** Inspect a package without extracting any archive paths to disk. */
     public static PackageContent readPackage(File file) throws Exception {
         if (file == null || !file.isFile() || file.length() <= 0 || file.length() > MAX_ARCHIVE_BYTES) {
@@ -296,7 +517,14 @@ public final class ScreenPackageManager {
             byte[] manifestBytes = readBounded(zip.getInputStream(manifestEntry), 1024 * 1024);
             JSONObject manifest = new JSONObject(new String(manifestBytes, StandardCharsets.UTF_8));
             if (!FORMAT_ID.equals(manifest.optString("format"))) throw new IOException("Unsupported screen package format.");
-            if (manifest.optInt("schemaVersion", -1) != SCHEMA_VERSION) throw new IOException("This screen package version is not supported by this Sketchware Neo build.");
+            int schemaVersion = manifest.optInt("schemaVersion", -1);
+            if (schemaVersion != SCHEMA_VERSION && schemaVersion != LEGACY_SCHEMA_VERSION) {
+                throw new IOException("This screen package version is not supported by this Sketchware Neo build.");
+            }
+            boolean encrypted = schemaVersion >= SCHEMA_VERSION;
+            if (encrypted && !"sketchware-aes-cbc-v1".equals(manifest.optString("encryption"))) {
+                throw new IOException("The screen package encryption method is not supported.");
+            }
             boolean includesLogic = manifest.optBoolean("includesLogic", false);
             boolean includesJava = manifest.optBoolean("includesJavaSources", false);
             JSONArray descriptors = manifest.optJSONArray("screens");
@@ -314,7 +542,9 @@ public final class ScreenPackageManager {
                 ZipEntry screenEntry = zip.getEntry(expectedEntry);
                 if (screenEntry == null || screenEntry.isDirectory()) throw new IOException("Screen data is missing for item " + (i + 1) + ".");
                 allowedEntries.add(expectedEntry);
-                byte[] bytes = readBounded(zip.getInputStream(screenEntry), MAX_ENTRY_BYTES);
+                byte[] bytes = readBounded(zip.getInputStream(screenEntry), encrypted ? MAX_ENCRYPTED_ENTRY_BYTES : MAX_ENTRY_BYTES);
+                if (encrypted) bytes = decryptPackageBytes(bytes);
+                if (bytes.length > MAX_ENTRY_BYTES) throw new IOException("Decrypted screen data exceeds the package entry limit.");
                 expandedBytes += bytes.length;
                 if (expandedBytes > MAX_TOTAL_EXPANDED_BYTES) throw new IOException("The package expands beyond the 32 MB safety limit.");
                 JSONObject screenJson = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
@@ -322,7 +552,7 @@ public final class ScreenPackageManager {
                 if (!screen.fileName.equals(descriptor.optString("fileName", ""))) {
                     throw new IOException("Screen metadata does not match its package manifest entry.");
                 }
-                if (screen.fileType != ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY) throw new IOException("Only activity-style screens are supported in this package version.");
+                if (!isPackageScreenType(screen.fileType)) throw new IOException("This screen type is not supported in this package version.");
                 ProjectFileBean drawer = screenJson.isNull("drawer") ? null : beanFromJson(screenJson.optJSONObject("drawer"));
                 if (drawer != null && drawer.fileType != ProjectFileBean.PROJECT_FILE_TYPE_DRAWER) throw new IOException("Invalid drawer metadata in screen package.");
                 JSONObject data = screenJson.optJSONObject("data");
@@ -347,7 +577,9 @@ public final class ScreenPackageManager {
                 ZipEntry entry = zip.getEntry(entryName);
                 if (entry == null || entry.isDirectory()) throw new IOException("A declared Java source file is missing: " + path);
                 allowedEntries.add(entryName);
-                byte[] bytes = readBounded(zip.getInputStream(entry), MAX_ENTRY_BYTES);
+                byte[] bytes = readBounded(zip.getInputStream(entry), encrypted ? MAX_ENCRYPTED_ENTRY_BYTES : MAX_ENTRY_BYTES);
+                if (encrypted) bytes = decryptPackageBytes(bytes);
+                if (bytes.length > MAX_ENTRY_BYTES) throw new IOException("Decrypted Java source exceeds the package entry limit.");
                 javaBytes += bytes.length;
                 expandedBytes += bytes.length;
                 if (javaBytes > MAX_JAVA_BYTES || expandedBytes > MAX_TOTAL_EXPANDED_BYTES) throw new IOException("Java source files exceed the package size limit.");
@@ -355,7 +587,7 @@ public final class ScreenPackageManager {
             }
             if (!includesJava && !javaSources.isEmpty()) throw new IOException("The manifest omits Java sources but the package contains them.");
 
-            java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
+            Enumeration<? extends ZipEntry> entries = zip.entries();
             Set<String> seenEntries = new HashSet<>();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
@@ -363,7 +595,8 @@ public final class ScreenPackageManager {
                 String name = entry.getName();
                 if (!seenEntries.add(name)) throw new IOException("The package contains duplicate ZIP entries.");
                 if (!allowedEntries.contains(name)) throw new IOException("Unexpected data entry in screen package: " + safeDisplayName(name));
-                if (entry.getSize() > MAX_ENTRY_BYTES && !"manifest.json".equals(name)) throw new IOException("Package entry exceeds the size limit.");
+                if (entry.getSize() > (encrypted ? MAX_ENCRYPTED_ENTRY_BYTES : MAX_ENTRY_BYTES)
+                        && !"manifest.json".equals(name)) throw new IOException("Package entry exceeds the size limit.");
             }
             Set<String> originalNames = new HashSet<>();
             for (ScreenPayload screen : screens) {
@@ -415,11 +648,14 @@ public final class ScreenPackageManager {
                 if (payload == null) return failure("A selected screen is missing from the package.");
                 if (!SCREEN_NAME.matcher(targetName).matches()) return failure("Enter a valid name for '" + entry.getKey() + "' using letters, numbers and underscores.");
                 if (!normalizedNames.add(targetName.toLowerCase(Locale.ROOT))) return failure("Two selected screens cannot have the same target name.");
-                String className = ProjectFileBean.getActivityName(targetName).toLowerCase(Locale.ROOT);
-                if (!newActivityClassNames.add(className)) return failure("The selected names would generate duplicate Java activity classes.");
+                if (payload.screen.fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY) {
+                    String className = ProjectFileBean.getActivityName(targetName).toLowerCase(Locale.ROOT);
+                    if (!newActivityClassNames.add(className)) return failure("The selected names would generate duplicate Java activity classes.");
+                }
                 if (containsFile(existingActivities, targetName) || containsFile(existingOthers, targetName)) return failure("A project file named '" + targetName + "' already exists. Choose a different name.");
                 for (ProjectFileBean other : existingActivities) {
-                    if (other != null && other.fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY
+                    if (payload.screen.fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY
+                            && other != null && other.fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY
                             && ProjectFileBean.getActivityName(other.fileName).equalsIgnoreCase(ProjectFileBean.getActivityName(targetName))) {
                         return failure("The name '" + targetName + "' would generate a duplicate Java activity class.");
                     }
@@ -442,7 +678,6 @@ public final class ScreenPackageManager {
             String missingCustomView = findMissingCustomView(plans, existingOthers, includeLogic);
             if (missingCustomView != null) return failure("This package uses the custom view '" + missingCustomView + "', which is not in the target project. Import that custom view first. Nothing was changed.");
 
-            // Convert all JSON values to their actual declared map value types before mutating project state.
             Set<String> destinationEntryKeys = new HashSet<>();
             for (PlannedScreen plan : plans) {
                 JSONObject dataJson = plan.payload.data;
@@ -505,7 +740,6 @@ public final class ScreenPackageManager {
                 }
             }
 
-            // Apply only after all screen names, map keys, custom views, and Java paths pass validation.
             for (PendingMapEntry entry : pending) entry.target.put(entry.key, entry.value);
             for (PlannedScreen plan : plans) {
                 targetFiles.a(plan.target);
@@ -528,7 +762,7 @@ public final class ScreenPackageManager {
                 if (javaWrite.destination.exists()) throw new IOException("Java source appeared during import; no file was overwritten.");
                 try {
                     Files.move(javaWrite.staged.toPath(), javaWrite.destination.toPath(), StandardCopyOption.ATOMIC_MOVE);
-                } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+                } catch (AtomicMoveNotSupportedException ignored) {
                     Files.move(javaWrite.staged.toPath(), javaWrite.destination.toPath());
                 }
                 installedJavaFiles.add(javaWrite.destination);
@@ -588,7 +822,7 @@ public final class ScreenPackageManager {
                     if (!sourceMap.containsKey(key)) continue;
                     Object dataValue = sourceMap.get(key);
                     JsonElement jsonValue = GSON.toJsonTree(dataValue);
-                    entries.put(key, new org.json.JSONTokener(jsonValue.toString()).nextValue());
+                    entries.put(key, new JSONTokener(jsonValue.toString()).nextValue());
                 }
                 if (entries.length() > 0) result.put(field.getName(), entries);
             }
@@ -630,6 +864,14 @@ public final class ScreenPackageManager {
         object.put("options", bean.options);
         object.put("presetName", bean.presetName == null ? "" : bean.presetName);
         object.put("theme", bean.theme);
+        object.put("showWhenLocked", bean.showWhenLocked);
+        object.put("turnScreenOn", bean.turnScreenOn);
+        object.put("excludeFromRecents", bean.excludeFromRecents);
+        object.put("noHistory", bean.noHistory);
+        object.put("supportsPictureInPicture", bean.supportsPictureInPicture);
+        object.put("disableHardwareAcceleration", bean.disableHardwareAcceleration);
+        object.put("handleConfigChanges", bean.handleConfigChanges);
+        object.put("edgeToEdge", bean.edgeToEdge);
         return object;
     }
 
@@ -637,11 +879,11 @@ public final class ScreenPackageManager {
         if (object == null) throw new IOException("Screen metadata is missing.");
         String fileName = object.optString("fileName", "");
         int fileType = object.optInt("fileType", -1);
-        if (fileType != ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY && fileType != ProjectFileBean.PROJECT_FILE_TYPE_DRAWER) {
+        if (!isPackageScreenType(fileType) && fileType != ProjectFileBean.PROJECT_FILE_TYPE_DRAWER) {
             throw new IOException("Unsupported screen type in package metadata.");
         }
-        if (fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY && !SCREEN_NAME.matcher(fileName).matches()) {
-            throw new IOException("Invalid activity screen name in package metadata.");
+        if (isPackageScreenType(fileType) && !SCREEN_NAME.matcher(fileName).matches()) {
+            throw new IOException("Invalid screen name in package metadata.");
         }
         if (fileType == ProjectFileBean.PROJECT_FILE_TYPE_DRAWER
                 && (!fileName.startsWith("_drawer_") || !SCREEN_NAME.matcher(fileName.substring("_drawer_".length())).matches())) {
@@ -671,6 +913,14 @@ public final class ScreenPackageManager {
         String preset = object.optString("presetName", "");
         bean.presetName = preset.length() > 200 ? preset.substring(0, 200) : preset;
         bean.theme = theme;
+        bean.showWhenLocked = object.optBoolean("showWhenLocked", false);
+        bean.turnScreenOn = object.optBoolean("turnScreenOn", false);
+        bean.excludeFromRecents = object.optBoolean("excludeFromRecents", false);
+        bean.noHistory = object.optBoolean("noHistory", false);
+        bean.supportsPictureInPicture = object.optBoolean("supportsPictureInPicture", false);
+        bean.disableHardwareAcceleration = object.optBoolean("disableHardwareAcceleration", false);
+        bean.handleConfigChanges = object.optBoolean("handleConfigChanges", false);
+        bean.edgeToEdge = object.optBoolean("edgeToEdge", false);
         return bean;
     }
 
@@ -687,7 +937,7 @@ public final class ScreenPackageManager {
             if (keys == null) continue;
             for (int k = 0; k < keys.length(); k++) {
                 String key = keys.optString(k, "");
-                if (key.isBlank() || key.length() > 250 || key.contains("..") || key.contains("/") || key.contains("\\")) {
+                if (key.trim().isEmpty() || key.length() > 250 || key.contains("..") || key.contains("/") || key.contains("\\")) {
                     throw new IOException("Invalid screen data key in the package.");
                 }
             }
@@ -732,7 +982,7 @@ public final class ScreenPackageManager {
         for (ViewBean view : views) {
             if (view == null || !(view.type == 9 || view.type == 10 || view.type == 25 || view.type == 48 || view.type == 31)) continue;
             String name = view.customView;
-            if (name == null || name.isBlank() || "none".equalsIgnoreCase(name)) continue;
+            if (name == null || name.trim().isEmpty() || "none".equalsIgnoreCase(name)) continue;
             if (!existingNames.contains(name.toLowerCase(Locale.ROOT))) throw new MissingCustomView(name);
         }
     }
@@ -759,8 +1009,8 @@ public final class ScreenPackageManager {
         } else if (value instanceof Iterable<?>) {
             for (Object item : (Iterable<?>) value) rewriteImportedReferencesRecursive(item, keyRenameMap, visited);
         } else if (value.getClass().isArray()) {
-            int length = java.lang.reflect.Array.getLength(value);
-            for (int i = 0; i < length; i++) rewriteImportedReferencesRecursive(java.lang.reflect.Array.get(value, i), keyRenameMap, visited);
+            int length = Array.getLength(value);
+            for (int i = 0; i < length; i++) rewriteImportedReferencesRecursive(Array.get(value, i), keyRenameMap, visited);
         }
     }
 
@@ -807,8 +1057,27 @@ public final class ScreenPackageManager {
         }
     }
 
+    private static byte[] encryptPackageBytes(byte[] value) throws Exception {
+        return transformPackageBytes(value, Cipher.ENCRYPT_MODE);
+    }
+
+    private static byte[] decryptPackageBytes(byte[] value) throws IOException {
+        try {
+            return transformPackageBytes(value, Cipher.DECRYPT_MODE);
+        } catch (Exception exception) {
+            throw new IOException("The encrypted screen data could not be opened. The package may be damaged or was not exported by a compatible Sketchware build.", exception);
+        }
+    }
+
+    private static byte[] transformPackageBytes(byte[] value, int mode) throws Exception {
+        Cipher cipher = Cipher.getInstance(ENCRYPTION_ALGORITHM);
+        SecretKeySpec key = new SecretKeySpec(LEGACY_KEY, "AES");
+        cipher.init(mode, key, new IvParameterSpec(LEGACY_KEY));
+        return cipher.doFinal(value);
+    }
+
     private static void putZipEntry(ZipOutputStream zip, String name, byte[] bytes) throws Exception {
-        if (bytes == null || bytes.length > MAX_ENTRY_BYTES) throw new IOException("A screen package entry exceeds 8 MB.");
+        if (bytes == null || bytes.length > MAX_ENCRYPTED_ENTRY_BYTES) throw new IOException("A screen package entry exceeds the 8 MB limit.");
         ZipEntry entry = new ZipEntry(name);
         entry.setTime(0L);
         zip.putNextEntry(entry);
@@ -835,6 +1104,10 @@ public final class ScreenPackageManager {
         addKey(result, source.getXmlName(), target.getXmlName());
         addKey(result, source.getJavaName(), target.getJavaName());
         addKey(result, source.getActivityName(), target.getActivityName());
+        if (isPackageScreenType(source.fileType) && source.fileType != ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY) {
+            addKey(result, ProjectFileBean.getJavaName(source.fileName), ProjectFileBean.getJavaName(target.fileName));
+            addKey(result, ProjectFileBean.getActivityName(source.fileName), ProjectFileBean.getActivityName(target.fileName));
+        }
         if (sourceDrawer != null && targetDrawer != null) {
             addKey(result, sourceDrawer.fileName, targetDrawer.fileName);
             addKey(result, sourceDrawer.getXmlName(), targetDrawer.getXmlName());
@@ -850,6 +1123,7 @@ public final class ScreenPackageManager {
     private static ProjectFileBean copyBean(ProjectFileBean source, String name) {
         ProjectFileBean copy = new ProjectFileBean(source.fileType, name, source.orientation, source.keyboardSetting, source.options);
         copy.presetName = source.presetName;
+        copy.packageNameOverride = source.packageNameOverride;
         copy.theme = source.theme;
         return copy;
     }
@@ -866,12 +1140,19 @@ public final class ScreenPackageManager {
         return false;
     }
 
+    private static boolean isPackageScreenType(int fileType) {
+        return fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY
+                || fileType == ProjectFileBean.PROJECT_FILE_TYPE_FRAGMENT
+                || fileType == ProjectFileBean.PROJECT_FILE_TYPE_SHEET
+                || fileType == ProjectFileBean.PROJECT_FILE_TYPE_DIALOG_FRAGMENT;
+    }
+
     private static String describeType(ProjectFileBean bean) {
         if (bean == null) return "Activity";
         String name = bean.fileName == null ? "" : bean.fileName.toLowerCase(Locale.ROOT);
-        if (name.endsWith("_bottomdialog_fragment")) return "Bottom Sheet DialogFragment";
-        if (name.endsWith("_dialog_fragment")) return "DialogFragment";
-        if (name.endsWith("_fragment")) return "Fragment";
+        if (bean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_SHEET || name.endsWith("_bottomdialog_fragment")) return "Bottom Sheet DialogFragment";
+        if (bean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_DIALOG_FRAGMENT || name.endsWith("_dialog_fragment")) return "DialogFragment";
+        if (bean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_FRAGMENT || name.endsWith("_fragment")) return "Fragment";
         return "Activity";
     }
 
@@ -893,7 +1174,7 @@ public final class ScreenPackageManager {
     private static void saveScreenData(eC data) throws Exception {
         for (Class<?> type = data.getClass(); type != null; type = type.getSuperclass()) {
             try {
-                java.lang.reflect.Method method = type.getDeclaredMethod("k");
+                Method method = type.getDeclaredMethod("k");
                 method.setAccessible(true);
                 method.invoke(data);
                 return;
@@ -958,7 +1239,7 @@ public final class ScreenPackageManager {
 
     private static String safeMessage(Throwable error) {
         String message = error == null ? null : error.getMessage();
-        return message == null || message.isBlank() ? (error == null ? "Unknown error" : error.getClass().getSimpleName()) : (message.length() > 400 ? message.substring(0, 400) + "…" : message);
+        return message == null || message.trim().isEmpty() ? (error == null ? "Unknown error" : error.getClass().getSimpleName()) : (message.length() > 400 ? message.substring(0, 400) + "…" : message);
     }
 
     private static final class MissingCustomView extends Exception {

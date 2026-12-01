@@ -21,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
@@ -43,9 +44,11 @@ import mod.hey.studios.code.SrcCodeEditor;
 import mod.hey.studios.util.Helper;
 import mod.khaled.logcat.LogReaderActivity;
 import mod.sketchlibx.project.backup.CloudBackupManagerActivity;
+import neo.sketchware.plugin.ui.ManagePluginsActivity;
 import pro.sketchware.R;
 import pro.sketchware.activities.editor.component.ManageCustomComponentActivity;
 import pro.sketchware.activities.settings.SettingsActivity;
+import neo.sketchware.ai.AiAgentSettingsActivity;
 import pro.sketchware.databinding.ActivityAppSettingsBinding;
 import pro.sketchware.databinding.DialogSelectApkToSignBinding;
 import pro.sketchware.utility.FileUtil;
@@ -61,11 +64,11 @@ public class AppSettings extends BaseAppCompatActivity {
         setContentView(binding.getRoot());
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.getRoot(), (v, insets) -> {
-            androidx.core.graphics.Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
-        
+
         binding.topAppBar.setTitle("Settings");
         binding.topAppBar.setNavigationOnClickListener(Helper.getBackPressedClickListener(this));
 
@@ -84,7 +87,7 @@ public class AppSettings extends BaseAppCompatActivity {
         managersCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_component, "Component manager", "Manage your own components", new ActivityLauncher(new Intent(getApplicationContext(), ManageCustomComponentActivity.class))), true);
         managersCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_list, "Event manager", "Manage your own events", openSettingsActivity(SettingsActivity.EVENTS_MANAGER_FRAGMENT)), true);
         managersCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_box, "Local library manager", "Manage and download local libraries", new ActivityLauncher(new Intent(getApplicationContext(), ManageLocalLibraryActivity.class), new Pair<>("sc_id", "system"))), true);
-        managersCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_plugin, "Plugins (Beta)", "Install and manage IDE plugins", new ActivityLauncher(new Intent(getApplicationContext(), neo.sketchware.plugin.ui.ManagePluginsActivity.class))), true);
+        managersCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_plugin, "Plugins (Beta)", "Install and manage IDE plugins", new ActivityLauncher(new Intent(getApplicationContext(), ManagePluginsActivity.class))), true);
         managersCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_article, Helper.getResString(R.string.design_drawer_menu_title_logcat_reader), Helper.getResString(R.string.design_drawer_menu_subtitle_logcat_reader), new ActivityLauncher(new Intent(getApplicationContext(), LogReaderActivity.class))), false);
 
         LibraryCategoryView cloudCategory = new LibraryCategoryView(this);
@@ -97,7 +100,7 @@ public class AppSettings extends BaseAppCompatActivity {
         preferences.add(generalCategory);
 
         generalCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_settings_applications, "App settings", "Change general app settings", new ActivityLauncher(new Intent(getApplicationContext(), ConfigActivity.class))), true);
-        generalCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_ai, "AI Settings", "Configure AI providers, models and agents", new ActivityLauncher(new Intent(getApplicationContext(), neo.sketchware.ai.AiSettingsActivity.class))), true);
+        generalCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_ai, "AI Configuration", "Manage local and cloud AI models", new ActivityLauncher(new Intent(getApplicationContext(), AiAgentSettingsActivity.class))), true);
         generalCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_palette, Helper.getResString(R.string.settings_appearance), Helper.getResString(R.string.settings_appearance_description), openSettingsActivity(SettingsActivity.SETTINGS_APPEARANCE_FRAGMENT)), true);
         generalCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_folder, "Open working directory", "Open Sketchware Neo's directory and edit files in it", v -> openWorkingDirectory()), true);
         generalCategory.addLibraryItem(createPreference(R.drawable.ic_mtrl_apk_document, "Sign an APK file with testkey", "Sign an already existing APK file with testkey and signature schemes up to V4", v -> signApkFileDialog()), true);
@@ -194,12 +197,12 @@ public class AppSettings extends BaseAppCompatActivity {
         int tvId = getResources().getIdentifier("tv_path", "id", getPackageName());
         if (tvId == 0) tvId = getResources().getIdentifier("apk_path", "id", getPackageName());
         if (tvId == 0) tvId = getResources().getIdentifier("tv_apk_path", "id", getPackageName());
-        
+
         TextView foundTextView = null;
         if (tvId != 0) {
             foundTextView = testkey_root.findViewById(tvId);
         }
-        
+
         if (foundTextView == null) {
             ArrayList<View> views = new ArrayList<>();
             views.add(testkey_root);
@@ -215,8 +218,8 @@ public class AppSettings extends BaseAppCompatActivity {
                 }
             }
         }
-        
-        final TextView apk_path_txt = foundTextView; 
+
+        final TextView apk_path_txt = foundTextView;
 
         binding.selectFile.setOnClickListener(v -> {
             FilePickerOptions options = new FilePickerOptions();
@@ -277,7 +280,7 @@ public class AppSettings extends BaseAppCompatActivity {
         ScrollView scroll_view = new ScrollView(this);
         TextView tv_log = new TextView(this);
         scroll_view.addView(tv_log);
-        
+
         if (layout_quiz != null) {
             layout_quiz.addView(scroll_view);
         }

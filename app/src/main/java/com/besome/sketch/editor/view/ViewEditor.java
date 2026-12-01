@@ -5,6 +5,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Vibrator;
@@ -101,13 +102,14 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
     private boolean T = false;
     private LinearLayout paletteGroup;
     private String a;
-    private LinearLayout aa;
+    private FrameLayout aa;
     private LinearLayout layoutPalette;
     private FrameLayout previewSurface;
     private int previewWidthDp = 360;
     private int previewHeightDp = 800;
     private boolean phoneFrameEnabled;
     private boolean previewFullscreen;
+    private float previewZoom = 1f;
     private String b;
     private int screenType;
     private boolean da = true;
@@ -558,6 +560,40 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
         requestLayout();
     }
 
+    public void adjustPreviewZoom(float multiplier) {
+        if (Float.isNaN(multiplier) || Float.isInfinite(multiplier) || multiplier <= 0f) return;
+        previewZoom = Math.max(0.25f, Math.min(2f, previewZoom * multiplier));
+        isLayoutChanged = true;
+        requestLayout();
+        invalidate();
+    }
+
+    public void resetPreviewZoom() {
+        previewZoom = 1f;
+        isLayoutChanged = true;
+        requestLayout();
+        invalidate();
+    }
+
+    public int stepPreviewZoom(float delta) {
+        previewZoom = Math.max(0.25f, Math.min(2f, Math.round((previewZoom + delta) * 10f) / 10f));
+        isLayoutChanged = true;
+        requestLayout();
+        invalidate();
+        return getPreviewZoomPercent();
+    }
+
+    public void setPreviewZoomPercent(int percent) {
+        previewZoom = Math.max(0.25f, Math.min(2f, percent / 100f));
+        isLayoutChanged = true;
+        requestLayout();
+        invalidate();
+    }
+
+    public int getPreviewZoomPercent() {
+        return Math.round(previewZoom * 100f);
+    }
+
     public void setPreviewFullscreen(boolean fullscreen) {
         previewFullscreen = fullscreen;
         if (layoutPalette != null) layoutPalette.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
@@ -593,9 +629,7 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
         previewWidthDp = Math.max(240, Math.round(displayWidth / displayDensity));
         previewHeightDp = Math.max(400, Math.round(displayHeight / displayDensity));
 
-        aa = new LinearLayout(context);
-        aa.setOrientation(LinearLayout.VERTICAL);
-        aa.setGravity(Gravity.CENTER);
+        aa = new FrameLayout(context);
         aa.setLayoutParams(new FrameLayout.LayoutParams(displayWidth, displayHeight));
         previewSurface.addView(aa);
 
@@ -619,7 +653,7 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
                 ViewGroup.LayoutParams.MATCH_PARENT));
         imgPhoneTopBg.setScaleType(ImageView.ScaleType.FIT_END);
         bgStatus.addView(imgPhoneTopBg);
-        previewSurface.addView(bgStatus);
+        aa.addView(bgStatus);
 
         toolbar = new LinearLayout(context);
         toolbar.setBackgroundColor(0xff008dcd);
@@ -637,12 +671,12 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
         tvToolbar.setText("Toolbar");
         tvToolbar.setTypeface(null, Typeface.BOLD);
         toolbar.addView(tvToolbar);
-        previewSurface.addView(toolbar);
+        aa.addView(toolbar);
 
         viewPane = new ViewPane(getContext());
         viewPane.setLayoutParams(new FrameLayout.LayoutParams(displayWidth, displayHeight));
         viewPane.setOnTouchListener(this);
-        previewSurface.addView(viewPane);
+        aa.addView(viewPane);
 
         vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
         useVibrate = new DB(context, "P12").a("P12I0", true);
@@ -994,20 +1028,31 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
         int availableWidth = Math.max(1, surfaceWidth - (int) (24f * density));
         int availableHeight = Math.max(1, usableSurfaceHeight - (int) (24f * density));
         float scale = Math.min(availableWidth / (float) outerWidth, availableHeight / (float) outerHeight);
-        scale = Math.max(0.05f, Math.min(1f, scale));
+        scale = Math.max(0.05f, Math.min(2f, scale * previewZoom));
 
         int frameLeft = Math.round((surfaceWidth - outerWidth * scale) / 2f);
         int frameTop = Math.round((usableSurfaceHeight - outerHeight * scale) / 2f);
         aa.setLayoutParams(new FrameLayout.LayoutParams(outerWidth, outerHeight));
+        GradientDrawable frame = new GradientDrawable();
+        frame.setColor(phoneFrameEnabled ? 0xff111318 : ThemeUtils.getColor(getContext(), R.attr.colorSurface));
+        frame.setCornerRadius((phoneFrameEnabled ? 42f : 24f) * density);
         if (phoneFrameEnabled) {
-            GradientDrawable frame = new GradientDrawable();
-            frame.setColor(0xff111318);
-            frame.setCornerRadius(42f * density);
             frame.setStroke(Math.max(1, (int) density), ThemeUtils.getColor(getContext(), R.attr.colorOutlineVariant));
-            aa.setBackground(frame);
-        } else {
-            aa.setBackgroundColor(Color.TRANSPARENT);
         }
+        aa.setBackground(frame);
+        if (phoneFrameEnabled) {
+            float halfBezel = bezel / 2f;
+            GradientDrawable bezelRing = new GradientDrawable();
+            bezelRing.setColor(Color.TRANSPARENT);
+            bezelRing.setCornerRadius(42f * density - halfBezel);
+            bezelRing.setStroke(bezel, 0xff111318);
+            aa.setForeground(new InsetDrawable(bezelRing, Math.round(halfBezel)));
+        } else {
+            aa.setForeground(null);
+        }
+        aa.setClipChildren(true);
+        aa.setClipToPadding(true);
+        aa.setClipToOutline(true);
         aa.setPivotX(0f);
         aa.setPivotY(0f);
         aa.setScaleX(scale);
@@ -1015,36 +1060,36 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
         aa.setX(frameLeft);
         aa.setY(frameTop);
 
-        int contentLeft = frameLeft + Math.round(bezel * scale);
-        int contentTop = frameTop + Math.round(bezel * scale);
+        int contentLeft = bezel;
+        int contentTop = bezel;
         if (bgStatus.getVisibility() == View.VISIBLE) {
             bgStatus.setLayoutParams(new FrameLayout.LayoutParams(deviceWidth, statusBarHeight));
             bgStatus.setPivotX(0f);
             bgStatus.setPivotY(0f);
-            bgStatus.setScaleX(scale);
-            bgStatus.setScaleY(scale);
+            bgStatus.setScaleX(1f);
+            bgStatus.setScaleY(1f);
             bgStatus.setX(contentLeft);
             bgStatus.setY(contentTop);
         }
 
-        int toolbarTop = contentTop + (bgStatus.getVisibility() == View.VISIBLE ? Math.round(statusBarHeight * scale) : 0);
+        int toolbarTop = contentTop + (bgStatus.getVisibility() == View.VISIBLE ? statusBarHeight : 0);
         if (toolbar.getVisibility() == View.VISIBLE) {
             toolbar.setLayoutParams(new FrameLayout.LayoutParams(deviceWidth, toolBarHeight));
             toolbar.setPivotX(0f);
             toolbar.setPivotY(0f);
-            toolbar.setScaleX(scale);
-            toolbar.setScaleY(scale);
+            toolbar.setScaleX(1f);
+            toolbar.setScaleY(1f);
             toolbar.setX(contentLeft);
             toolbar.setY(toolbarTop);
         }
 
-        int paneTop = toolbarTop + (toolbar.getVisibility() == View.VISIBLE ? Math.round(toolBarHeight * scale) : 0);
+        int paneTop = toolbarTop + (toolbar.getVisibility() == View.VISIBLE ? toolBarHeight : 0);
         int paneHeight = Math.max(1, deviceHeight - topBars);
         viewPane.setLayoutParams(new FrameLayout.LayoutParams(deviceWidth, paneHeight));
         viewPane.setPivotX(0f);
         viewPane.setPivotY(0f);
-        viewPane.setScaleX(scale);
-        viewPane.setScaleY(scale);
+        viewPane.setScaleX(1f);
+        viewPane.setScaleY(1f);
         viewPane.setX(contentLeft);
         viewPane.setY(paneTop);
         isLayoutChanged = false;

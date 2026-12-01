@@ -31,4 +31,30 @@
         android:layout_height="0dp"
         android:layout_weight="1" />
 
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurfaceContainer"
+        android:gravity="center_vertical"
+        android:minHeight="28dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp">
+
+        <TextView
+            android:id="@+id/tv_cursor_pos"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="Ln 1, Col 1"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="11sp" />
+
+        <View
+            android:id="@+id/line_preview"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:contentDescription="Colour or image on this line"
+            android:visibility="gone" />
+    </LinearLayout>
+
 </LinearLayout>

@@ -32,6 +32,7 @@ import a.a.a.jC;
 import a.a.a.wB;
 import a.a.a.yq;
 import mod.hey.studios.code.SrcCodeEditor;
+import mod.jbk.code.CodeEditorLanguages;
 import mod.hey.studios.project.ProjectSettings;
 import mod.hey.studios.util.Helper;
 import mod.hilal.saif.android_manifest.AndroidManifestInjector;
@@ -214,6 +215,7 @@ public class AndroidManifestInjection extends BaseAppCompatActivity {
         String APP_COMPONENTS_PATH = FileUtil.getExternalStorageDir().concat("/.sketchware/data/").concat(sc_id).concat("/Injection/androidmanifest/app_components.txt");
         if (!FileUtil.isExistFile(APP_COMPONENTS_PATH)) FileUtil.writeFile(APP_COMPONENTS_PATH, "");
         intent.putExtra("content", APP_COMPONENTS_PATH);
+        intent.putExtra("language_id", CodeEditorLanguages.LanguageSpec.LANG_XML);
         intent.putExtra("xml", "");
         intent.putExtra("disableHeader", "");
         intent.putExtra("title", "App Components");

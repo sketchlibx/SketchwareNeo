@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
+import android.text.TextUtils;
 import android.util.Base64;
 
 import com.google.gson.reflect.TypeToken;
@@ -12,7 +13,9 @@ import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -87,6 +90,16 @@ public final class AiManager {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** Encrypts a private configuration payload with the app's Android Keystore key. */
+    public static String encryptSensitiveValue(String plainText) {
+        return encrypt(plainText);
+    }
+
+    /** Decrypts a private configuration payload written by encryptSensitiveValue. */
+    public static String decryptSensitiveValue(String encryptedValue) {
+        return decrypt(encryptedValue);
     }
 
     public static List<AiModelConfig> getConfigs(Context context) {
@@ -196,17 +209,43 @@ public final class AiManager {
     }
 
     public static void testConfig(Context context, AiModelConfig config, AiResponseCallback callback) {
-        if (config == null) { callback.onFailure("No AI model is configured."); return; }
+        if (callback == null) return;
+        if (context == null) {
+            callback.onFailure("AI context is unavailable.");
+            return;
+        }
+        if (config == null) {
+            callback.onFailure("No AI model is configured.");
+            return;
+        }
         AiProvider provider = AiProviderRegistry.get(config.providerId);
-        if (provider == null) { callback.onFailure("Unknown AI provider: " + config.providerId); return; }
-        provider.testConnection(config, callback);
+        if (provider == null) {
+            callback.onFailure("Unknown AI provider: " + config.providerId);
+            return;
+        }
+        Context appContext = context.getApplicationContext();
+        provider.testConnection(appContext != null ? appContext : context, config, callback);
     }
 
     public static void testActive(Context context, AiResponseCallback callback) {
         testConfig(context, getActiveConfig(context), callback);
     }
 
-    public enum Feature { GENERAL, CHAT, BLOCKS, LOGIC, LAYOUTS, CUSTOM_BLOCKS, ERROR_FIX }
+    /** Cancels the active request owned by the selected provider, including native local inference. */
+    public static void cancelActive(Context context, AiModelConfig config) {
+        if (config == null || TextUtils.isEmpty(config.providerId)) return;
+        AiProvider provider = AiProviderRegistry.get(config.providerId);
+        if (provider != null) provider.cancelActive();
+    }
+
+    /** Cancels a specific request without interrupting other work handled by the same provider. */
+    public static void cancelRequest(Context context, AiModelConfig config, String requestId) {
+        if (config == null || TextUtils.isEmpty(config.providerId) || TextUtils.isEmpty(requestId)) return;
+        AiProvider provider = AiProviderRegistry.get(config.providerId);
+        if (provider != null) provider.cancelRequest(requestId);
+    }
+
+    public enum Feature { GENERAL, CHAT, BLOCKS, LOGIC, LAYOUTS, CUSTOM_BLOCKS, ERROR_FIX, PROJECT, PROJECT_SCREEN }
 
     /** Entry point used by existing AI features that follow the globally selected agent. */
     public static void sendPrompt(Context context, String systemPrompt, String userPrompt, AiResponseCallback callback) {
@@ -237,6 +276,13 @@ public final class AiManager {
     /** Sends through an explicit agent and enforces its per-feature capabilities. */
     public static void sendPrompt(Context context, AiModelConfig config, String systemPrompt,
                                   String userPrompt, Feature feature, AiResponseCallback callback) {
+        sendPrompt(context, config, systemPrompt, userPrompt, Collections.emptyList(), feature, callback);
+    }
+
+    /** Same as the text-only entry point, with images attached for vision-capable providers. */
+    public static void sendPrompt(Context context, AiModelConfig config, String systemPrompt,
+                                  String userPrompt, List<AiImageAttachment> images, Feature feature,
+                                  AiResponseCallback callback) {
         if (callback == null) return;
         if (context == null) {
             callback.onFailure("AI context is unavailable.");
@@ -255,6 +301,11 @@ public final class AiManager {
             callback.onFailure("Enter a message to send.");
             return;
         }
+        boolean hasImages = images != null && !images.isEmpty();
+        if (hasImages && !provider.supportsImages()) {
+            callback.onFailure(provider.getProviderName() + " cannot receive images in this app. Remove the image or choose OpenAI, Claude, Gemini, Grok or a custom vision endpoint.");
+            return;
+        }
         if (!isFeatureEnabled(config, feature)) {
             callback.onFailure(featureLabel(feature) + " is disabled for this agent. Open Edit Agent → Advanced options and enable it, or select another agent.");
             return;
@@ -264,9 +315,32 @@ public final class AiManager {
         String basePrompt = systemPrompt == null ? "" : systemPrompt.trim();
         String mergedSystem = agentPrompt.isEmpty() ? basePrompt
                 : (basePrompt.isEmpty() ? agentPrompt : agentPrompt + "\n\n" + basePrompt);
-        String safeSystem = AiPromptOptimizer.optimizeSystem(mergedSystem);
-        String safeUser = AiPromptOptimizer.optimizeUser(userPrompt);
-        provider.sendRequest(config, safeSystem, safeUser, callback);
+        boolean onDeviceProvider = provider.requiresLocalModelSelection();
+        String skillInstructions = onDeviceProvider
+                ? AiSkillStore.getLocalInstructions(feature)
+                : AiSkillStore.getInstructions(context, feature);
+        if (!TextUtils.isEmpty(skillInstructions)) {
+            mergedSystem = mergedSystem + "\n\nPLATFORM RULES:\n" + skillInstructions;
+        }
+        String compactUser = AiPromptOptimizer.compact(userPrompt);
+        if (onDeviceProvider && AiPromptOptimizer.requiresCompleteInput(feature)) {
+            int inputLimit = AiPromptOptimizer.maxLocalUserChars(feature);
+            if (compactUser.length() > inputLimit) {
+                callback.onFailure("This on-device GGUF runtime uses a 2K context. The " + featureLabel(feature).toLowerCase(Locale.ROOT)
+                        + " input is " + compactUser.length() + " characters; the safe limit is " + inputLimit
+                        + ". Nothing was truncated. Shorten the original request or choose a cloud agent. This is a context limit, not a model-file size limit.");
+                return;
+            }
+        }
+        String safeSystem = onDeviceProvider
+                ? AiPromptOptimizer.optimizeLocalSystem(mergedSystem, feature)
+                : AiPromptOptimizer.optimizeSystem(mergedSystem);
+        String safeUser = onDeviceProvider
+                ? AiPromptOptimizer.optimizeLocalUser(compactUser, feature)
+                : AiPromptOptimizer.optimizeUser(compactUser);
+        // The native on-device provider requires an application Context to find its private GGUF file.
+        Context appContext = context.getApplicationContext();
+        provider.sendRequest(appContext != null ? appContext : context, config, safeSystem, safeUser, hasImages ? images : Collections.emptyList(), callback);
     }
 
     private static boolean isFeatureEnabled(AiModelConfig config, Feature feature) {
@@ -291,6 +365,8 @@ public final class AiManager {
             case LAYOUTS: return "Layout generation";
             case CUSTOM_BLOCKS: return "Custom block generation";
             case ERROR_FIX: return "Build error fixing";
+            case PROJECT: return "AI project generation";
+            case PROJECT_SCREEN: return "AI project screen generation";
             default: return "This feature";
         }
     }

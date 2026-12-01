@@ -72,8 +72,7 @@
             android:orientation="horizontal">
 
             <com.google.android.material.textfield.TextInputLayout
-                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                android:layout_width="0dp"
+                                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:hint="Search files..."
@@ -196,8 +195,7 @@
                 android:orientation="horizontal">
 
                 <com.google.android.material.textfield.TextInputLayout
-                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                    android:layout_width="0dp"
+                                        android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     app:boxCornerRadiusBottomEnd="16dp"
@@ -253,7 +251,7 @@
                     android:textColor="?attr/colorOnSurfaceVariant"
                     app:drawableStartCompat="@drawable/ic_mtrl_branches"
                     app:drawableTint="?attr/colorOnSurfaceVariant" />
-                
+
                 <ImageButton
                     android:id="@+id/btn_commit_branch"
                     android:layout_width="28dp"

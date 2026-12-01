@@ -127,8 +127,6 @@ public class FontManagerFragment extends qA {
     public void onActivityCreated(Bundle bundle) {
         super.onActivityCreated(bundle);
 
-        new oB().f(dirPath);
-
         if (bundle == null) {
             sc_id = requireActivity().getIntent().getStringExtra("sc_id");
             dirPath = requireActivity().getIntent().getStringExtra("dir_path");
@@ -145,6 +143,8 @@ public class FontManagerFragment extends qA {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == 232 && resultCode == Activity.RESULT_OK && data != null) {
             processProjectResources(data.getParcelableArrayListExtra("results"));
+        } else if (requestCode == 273) {
+            loadProjectResources();
         }
     }
 
@@ -215,7 +215,16 @@ public class FontManagerFragment extends qA {
                 super(binding.getRoot());
                 this.binding = binding;
 
-                binding.getRoot().setOnClickListener(view -> binding.chkSelect.setChecked(!binding.chkSelect.isChecked()));
+                binding.getRoot().setOnClickListener(view -> {
+                    int position = getBindingAdapterPosition();
+                    if (position == RecyclerView.NO_POSITION) return;
+                    ProjectResourceBean resource = projectResourceBeans.get(position);
+                    Intent intent = new Intent(requireContext(), AddFontCollectionActivity.class);
+                    intent.putParcelableArrayListExtra("fonts", projectResourceBeans);
+                    intent.putExtra("edit_target", resource.clone());
+                    intent.putExtra("request_code", 273);
+                    startActivityForResult(intent, 273);
+                });
 
                 binding.chkSelect.setOnCheckedChangeListener((buttonView, isChecked) -> {
                     int position = getLayoutPosition();

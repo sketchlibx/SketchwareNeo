@@ -1,6 +1,8 @@
 package com.besome.sketch.editor.property;
 
 import android.animation.ValueAnimator;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
@@ -9,6 +11,7 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
@@ -31,6 +34,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.besome.sketch.beans.ProjectFileBean;
 import com.besome.sketch.beans.ViewBean;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
+import com.google.android.material.color.MaterialColors;
+import com.besome.sketch.lib.ui.ColorPickerDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import com.google.android.material.textfield.TextInputLayout;
@@ -160,6 +165,8 @@ public class PropertyInputItem extends RelativeLayout implements View.OnClickLis
             case "property_material_icon" -> icon = R.drawable.ic_property_material_icon;
             case "property_material_icon_size" -> icon = R.drawable.ic_property_material_icon_size;
             case "property_material_corner_radius" -> icon = R.drawable.ic_property_material_corner_radius;
+            case "property_material_switch_thumb_tint", "property_material_switch_thumb_icon_tint",
+                 "property_material_switch_track_tint", "property_material_switch_track_decoration_tint" -> icon = R.drawable.ic_mtrl_palette;
             case "property_material_slider_value_from", "property_material_slider_value_to",
                  "property_material_slider_value", "property_material_slider_step_size" -> icon = R.drawable.ic_property_material_slider;
             case "property_material_slider_thumb_radius", "property_material_slider_track_height",
@@ -179,8 +186,7 @@ public class PropertyInputItem extends RelativeLayout implements View.OnClickLis
         if (icon == 0) icon = R.drawable.ic_mtrl_code;
         imageView.setImageResource(icon);
         imageView.setImageTintList(android.content.res.ColorStateList.valueOf(
-                com.google.android.material.color.MaterialColors.getColor(
-                        imageView, R.attr.colorOnSurfaceVariant)));
+                MaterialColors.getColor(imageView, R.attr.colorOnSurfaceVariant)));
     }
 
     public void setTypeView(String typeView) {
@@ -307,6 +313,8 @@ public class PropertyInputItem extends RelativeLayout implements View.OnClickLis
                         0f, 50f, 1f, true);
                 case "property_visibility" -> showVisibilityDialog();
                 case "property_material_icon" -> showMaterialIconPicker();
+                case "property_material_switch_thumb_tint", "property_material_switch_thumb_icon_tint",
+                     "property_material_switch_track_tint", "property_material_switch_track_decoration_tint" -> showMaterialSwitchColorPicker(v);
                 case "property_material_icon_size" -> showDimensionSlider(24f, 1f, 96f);
                 case "property_material_corner_radius" -> showDimensionSlider(8f, 0f, 100f);
                 case "property_nested_scroll_behavior" -> showNestedScrollBehaviorDialog();
@@ -376,6 +384,30 @@ public class PropertyInputItem extends RelativeLayout implements View.OnClickLis
 
     private void showDimensionSlider(String title, float current, float min, float max) {
         showHybridSliderDialog(title, Math.max(min, Math.min(max, current)), min, max, 1f, true);
+    }
+
+    private void showMaterialSwitchColorPicker(View anchorView) {
+        if (!(context instanceof Activity activity)) return;
+        String current = value == null || value.trim().isEmpty() ? "?attr/colorPrimary" : value.trim();
+        ColorPickerDialog picker = new ColorPickerDialog(activity, current, false, true, sc_id);
+        picker.a(new ColorPickerDialog.b() {
+            @Override
+            public void a(int color) {
+                setValue(String.format(Locale.ROOT, "#%08X", color));
+                if (valueChangeListener != null) valueChangeListener.a(key, value);
+            }
+
+            @Override
+            public void a(String name, int color) {
+                setValue("@color/" + name);
+                if (valueChangeListener != null) valueChangeListener.a(key, value);
+            }
+        });
+        picker.materialColorAttr((attribute, color) -> {
+            setValue("?" + attribute);
+            if (valueChangeListener != null) valueChangeListener.a(key, value);
+        });
+        picker.showAtLocation(anchorView, Gravity.CENTER, 0, 0);
     }
 
     private void showMaterialIconPicker() {
@@ -602,16 +634,8 @@ public class PropertyInputItem extends RelativeLayout implements View.OnClickLis
             v.dismiss();
         });
 
-        // Negative button explicitly clears the XML attribute entirely
-        dialog.setNegativeButton(Helper.getResString(R.string.common_word_reset), (v, which) -> {
-            setValue("");
-            if (valueChangeListener != null) {
-                valueChangeListener.a(key, "");
-            }
-            v.dismiss();
-        });
-        
-        dialog.setNeutralButton("Custom", null);
+        dialog.setNegativeButton(Helper.getResString(R.string.common_word_reset), null);
+        dialog.setNeutralButton(Helper.getResString(R.string.common_word_custom), null);
 
         AlertDialog alertDialog = dialog.create();
 
@@ -638,6 +662,7 @@ public class PropertyInputItem extends RelativeLayout implements View.OnClickLis
             sliderAnimator.start();
 
             Button customButton = alertDialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+            Button resetButton = alertDialog.getButton(AlertDialog.BUTTON_NEGATIVE);
 
             customButton.setOnClickListener(v -> {
                 if (binding.sliderSection.getVisibility() == View.VISIBLE) {
@@ -648,8 +673,35 @@ public class PropertyInputItem extends RelativeLayout implements View.OnClickLis
                 } else {
                     binding.sliderSection.setVisibility(View.VISIBLE);
                     binding.tiInput.setVisibility(View.GONE);
-                    customButton.setText("Custom");
+                    customButton.setText(Helper.getResString(R.string.common_word_custom));
                 }
+            });
+
+            resetButton.setOnClickListener(v -> {
+                float defaultValue = getDefaultValue(key);
+                ValueAnimator resetAnimator = ValueAnimator.ofFloat(binding.slider.getValue(), defaultValue);
+                resetAnimator.setDuration(400L);
+                resetAnimator.setInterpolator(new DecelerateInterpolator());
+                resetAnimator.addUpdateListener(animation -> {
+                    float animatedValue = (float) animation.getAnimatedValue();
+                    float validAnimatedValue = Math.round(animatedValue / stepSize) * stepSize;
+                    validAnimatedValue = Math.max(minValue, Math.min(maxValue, validAnimatedValue));
+                    binding.slider.setValue(validAnimatedValue);
+                    updateValueDisplay(binding.tvCurrentValue, validAnimatedValue, isInteger);
+                    binding.edInput.setText(isInteger ? String.valueOf((int) validAnimatedValue)
+                            : String.format(Locale.US, "%.1f", validAnimatedValue));
+                });
+                resetAnimator.addListener(new AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(Animator animation) {
+                        float resetValue = Math.max(minValue, Math.min(maxValue, defaultValue));
+                        setValue(isInteger ? String.valueOf(Math.round(resetValue))
+                                : String.format(Locale.US, "%.1f", resetValue));
+                        if (valueChangeListener != null) valueChangeListener.a(key, value);
+                        alertDialog.dismiss();
+                    }
+                });
+                resetAnimator.start();
+                binding.tiInput.setError(null);
             });
         });
 

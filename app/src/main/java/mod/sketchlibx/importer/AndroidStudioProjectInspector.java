@@ -34,9 +34,9 @@ public final class AndroidStudioProjectInspector {
         public String packageName = "com.imported.project";
         public String versionName = "1.0";
         public int versionCode = 1;
-        public int compileSdk = 34;
+        public int compileSdk = 36;
         public int minSdk = 21;
-        public int targetSdk = 34;
+        public int targetSdk = 36;
         public String javaVersion = "1.8";
         public boolean viewBinding;
         public int activities;

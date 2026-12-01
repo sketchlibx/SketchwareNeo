@@ -169,13 +169,11 @@ public final class ScreenTransferManager {
                 }
             }
 
-            // Add the new entries only after every destination key passed validation.
             mapsChanged = true;
             for (MapCopy copy : copies) {
                 copy.targetMap.put(copy.targetKey, copy.value);
             }
 
-            // Update navigation references in all screens, not just the renamed screen's blocks.
             rewriteProjectReferences(projectData, storedScreen, storedTarget, referenceChanges);
 
             for (MapCopy copy : copies) {
@@ -544,6 +542,7 @@ public final class ScreenTransferManager {
     private static ProjectFileBean copyBean(ProjectFileBean source, String targetFileName) {
         ProjectFileBean result = new ProjectFileBean(source.fileType, targetFileName, source.orientation, source.keyboardSetting, source.options);
         result.presetName = source.presetName;
+        result.packageNameOverride = source.packageNameOverride;
         result.theme = source.theme;
         return result;
     }

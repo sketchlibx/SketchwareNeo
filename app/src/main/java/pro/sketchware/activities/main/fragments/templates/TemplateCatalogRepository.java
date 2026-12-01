@@ -30,7 +30,7 @@ public final class TemplateCatalogRepository {
     private static final String CACHE_JSON = "catalog_json";
     private static final String CACHE_TIME = "catalog_time";
     private static final long CACHE_TTL_MS = 5L * 60L * 1000L;
-    private static final int MAX_CATALOG_BYTES = 2 * 1024 * 1024;
+    private static final int MAX_CATALOG_BYTES = 5 * 1024 * 1024;
     private static final int MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024;
 
     private TemplateCatalogRepository() { }
@@ -51,12 +51,16 @@ public final class TemplateCatalogRepository {
     }
 
     public static CatalogResult fetchCatalogResult(Context context) throws Exception {
+        return fetchCatalogResult(context, false);
+    }
+
+    public static CatalogResult fetchCatalogResult(Context context, boolean forceRefresh) throws Exception {
         if (context == null) throw new IllegalArgumentException("A valid app context is required.");
         SharedPreferences preferences = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String cached = preferences.getString(CACHE_JSON, "");
         long cachedAt = preferences.getLong(CACHE_TIME, 0L);
         long age = System.currentTimeMillis() - cachedAt;
-        if (!cached.isBlank() && age >= 0 && age < CACHE_TTL_MS) {
+        if (!forceRefresh && !cached.isBlank() && age >= 0 && age < CACHE_TTL_MS) {
             try { return new CatalogResult(parseCatalog(cached), false, ""); } catch (Exception ignored) { /* discard invalid cache */ }
         }
         try {
@@ -84,29 +88,94 @@ public final class TemplateCatalogRepository {
         if (items == null || items.length() > 1000) throw new IllegalArgumentException("Template catalog is missing its templates array or is too large.");
         ArrayList<TemplateCatalogItem> result = new ArrayList<>();
         Set<String> ids = new HashSet<>();
+        int skipped = 0;
         for (int i = 0; i < items.length(); i++) {
             JSONObject object = items.optJSONObject(i);
-            if (object == null) throw new IllegalArgumentException("Invalid template record at index " + i + ".");
-            TemplateCatalogItem item = TemplateCatalogItem.fromJson(object);
-            if (!ids.add(item.id.toLowerCase(Locale.ROOT))) throw new IllegalArgumentException("Duplicate template ID in catalog.");
+            if (object == null) {
+                skipped++;
+                continue;
+            }
+            TemplateCatalogItem item;
+            try {
+                item = TemplateCatalogItem.fromJson(object);
+            } catch (Exception invalidRecord) {
+                skipped++;
+                continue;
+            }
+            if (!ids.add(item.id.toLowerCase(Locale.ROOT))) {
+                skipped++;
+                continue;
+            }
             result.add(item);
+        }
+        if (result.isEmpty() && skipped > 0) {
+            throw new IllegalArgumentException("None of the " + skipped + " catalog entries passed validation. Check the template metadata on the website.");
         }
         return result;
     }
 
+    public interface DownloadProgressListener {
+        void onProgress(long downloadedBytes, long totalBytes);
+        default boolean isCancelled() { return false; }
+    }
+
     public static File downloadAndVerify(Context context, TemplateCatalogItem item) throws Exception {
+        return downloadAndVerify(context, item, null, false);
+    }
+
+    public static File downloadAndVerify(Context context, TemplateCatalogItem item, DownloadProgressListener listener) throws Exception {
+        return downloadAndVerify(context, item, listener, false);
+    }
+
+    public static synchronized File downloadAndVerify(Context context, TemplateCatalogItem item,
+                                                        DownloadProgressListener listener, boolean forceDownload) throws Exception {
         if (context == null || item == null) throw new IllegalArgumentException("Select a template to download.");
-        File directory = new File(context.getCacheDir(), "sketchlib-templates");
+        File directory = neo.sketchware.templates.DownloadedTemplates.directory(context);
         if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) throw new java.io.IOException("Could not create the template cache directory.");
         File part = new File(directory, item.id + ".part");
         File completed = new File(directory, item.id + "-" + safeVersion(item.version) + ".swnscreen");
+        if (completed.isFile() && !forceDownload) {
+            try {
+                if (sha256(completed).equalsIgnoreCase(item.sha256)) return completed;
+            } catch (Exception ignored) {
+            }
+            if (!completed.delete()) throw new java.io.IOException("An earlier downloaded template could not be replaced.");
+        }
         if (part.exists() && !part.delete()) throw new java.io.IOException("Could not clear an earlier partial download.");
         try {
-            downloadToFile(item.downloadUrl, part);
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    downloadToFile(item.downloadUrl, part, listener);
+                    break;
+                } catch (java.io.IOException networkError) {
+                    String message = networkError.getMessage() == null ? "" : networkError.getMessage();
+                    boolean nonRetryable = networkError instanceof java.io.InterruptedIOException
+                            || (listener != null && listener.isCancelled())
+                            || message.startsWith("Server returned HTTP")
+                            || message.startsWith("API rate limit")
+                            || message.startsWith("Template package exceeds")
+                            || message.startsWith("The template server returned a redirect");
+                    if (attempt > 0 || nonRetryable) throw networkError;
+                    if (part.exists() && !part.delete()) throw new java.io.IOException("Could not clear the interrupted template download.", networkError);
+                    try {
+                        Thread.sleep(600L);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new java.io.IOException("The template download was cancelled.", interrupted);
+                    }
+                }
+            }
+            if (listener != null && listener.isCancelled()) throw new java.io.InterruptedIOException("Template download cancelled.");
             String actual = sha256(part);
             if (!actual.equalsIgnoreCase(item.sha256)) throw new SecurityException("Template integrity verification failed. The package was not opened.");
+            if (listener != null && listener.isCancelled()) throw new java.io.InterruptedIOException("Template download cancelled.");
             if (completed.exists() && !completed.delete()) throw new java.io.IOException("Could not replace the cached template file.");
             if (!part.renameTo(completed)) throw new java.io.IOException("Could not finalize the verified template package.");
+            File[] previousVersions = directory.listFiles((folder, name) -> name.startsWith(item.id + "-")
+                    && name.toLowerCase(Locale.ROOT).endsWith(".swnscreen") && !name.equals(completed.getName()));
+            if (previousVersions != null) {
+                for (File previous : previousVersions) if (previous.isFile()) previous.delete();
+            }
             return completed;
         } catch (Exception error) {
             if (part.exists()) part.delete();
@@ -158,7 +227,7 @@ public final class TemplateCatalogRepository {
         throw new java.io.IOException("Too many template catalog redirects.");
     }
 
-    private static void downloadToFile(String address, File destination) throws Exception {
+    private static void downloadToFile(String address, File destination, DownloadProgressListener listener) throws Exception {
         URL current = new URL(address);
         requireHttps(current);
         for (int redirects = 0; redirects <= 5; redirects++) {
@@ -181,16 +250,29 @@ public final class TemplateCatalogRepository {
                     requireHttps(current);
                     continue;
                 }
-                if (status < 200 || status >= 300) throw SketchlibHttpClient.httpError(current, status, retryAfter);
+                if (status < 200 || status >= 300) {
+                    String serverMessage = readErrorMessage(connection);
+                    java.io.IOException generic = SketchlibHttpClient.httpError(current, status, retryAfter);
+                    throw serverMessage.isEmpty() ? generic : new java.io.IOException(serverMessage + " (HTTP " + status + ")", generic);
+                }
+                String contentType = connection.getContentType();
+                if (contentType != null && contentType.toLowerCase(Locale.ROOT).startsWith("application/json")) {
+                    String serverMessage = readErrorMessage(connection);
+                    throw new java.io.IOException(serverMessage.isEmpty() ? "The server returned a JSON response instead of a template package." : serverMessage);
+                }
                 if (connection.getContentLengthLong() > MAX_DOWNLOAD_BYTES) throw new java.io.IOException("Template package exceeds 64 MB.");
+                long contentLength = connection.getContentLengthLong();
                 try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(destination)) {
                     byte[] buffer = new byte[16 * 1024];
                     long total = 0L;
                     int read;
+                    if (listener != null) listener.onProgress(0L, contentLength);
                     while ((read = input.read(buffer)) != -1) {
+                        if (listener != null && listener.isCancelled()) throw new java.io.InterruptedIOException("Template download cancelled.");
                         total += read;
                         if (total > MAX_DOWNLOAD_BYTES) throw new java.io.IOException("Template package exceeds 64 MB.");
                         output.write(buffer, 0, read);
+                        if (listener != null) listener.onProgress(total, contentLength);
                     }
                     output.flush();
                     output.getFD().sync();
@@ -199,6 +281,24 @@ public final class TemplateCatalogRepository {
             } finally { connection.disconnect(); }
         }
         throw new java.io.IOException("Too many template download redirects.");
+    }
+
+    private static String readErrorMessage(HttpsURLConnection connection) {
+        try {
+            InputStream stream = connection.getErrorStream();
+            if (stream == null) {
+                try { stream = connection.getInputStream(); } catch (Exception ignored) { return ""; }
+            }
+            try (InputStream input = stream; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[1024];
+                int read;
+                while ((read = input.read(buffer)) != -1 && output.size() < 4096) output.write(buffer, 0, read);
+                JSONObject error = new JSONObject(new String(output.toByteArray(), StandardCharsets.UTF_8)).optJSONObject("error");
+                return error == null ? "" : error.optString("message", "");
+            }
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     private static void requireHttps(URL url) {

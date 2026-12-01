@@ -10,49 +10,57 @@ import androidx.appcompat.app.AlertDialog;
 
 import com.besome.sketch.beans.ProjectFileBean;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.gson.Gson;
 
+import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.jar.JarOutputStream;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.Map;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
-import java.util.zip.ZipFile;
-import java.util.Enumeration;
-import java.util.Locale;
 import java.util.regex.PatternSyntaxException;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 
 import org.json.JSONArray;
-import org.json.JSONObject;
 import org.json.JSONException;
+import org.json.JSONObject;
 
-import com.google.gson.Gson;
-import dev.aldi.sayuti.editor.manage.LocalLibrariesUtil;
-import mod.hey.studios.project.proguard.ProguardHandler;
-
-import a.a.a.wq;
 import a.a.a.Lx;
 import a.a.a.jq;
+import a.a.a.wq;
+import dev.aldi.sayuti.editor.manage.LocalLibrariesUtil;
 import dev.sketchlibx.filepicker.FilePickerCallback;
 import dev.sketchlibx.filepicker.FilePickerDialogFragment;
 import dev.sketchlibx.filepicker.FilePickerOptions;
-import pro.sketchware.activities.main.fragments.projects.ProjectsFragment;
-import pro.sketchware.databinding.ProgressMsgBoxBinding;
-import pro.sketchware.utility.FileUtil;
-import pro.sketchware.utility.FilePathUtil;
-import mod.hey.studios.project.ProjectSettings;
 import mod.hey.studios.build.BuildSettings;
+import mod.hey.studios.project.ProjectSettings;
+import mod.hey.studios.project.proguard.ProguardHandler;
 import pro.sketchware.activities.editor.gradle.CustomGradleBuildManager;
+import pro.sketchware.activities.main.fragments.projects.ProjectsFragment;
+import neo.sketchware.buildtools.BuildToolVersions;
+import pro.sketchware.databinding.ProgressMsgBoxBinding;
+import pro.sketchware.utility.FilePathUtil;
+import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
 
 /**
@@ -715,8 +723,8 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
                 File libFile = new File(localLibPath);
                 File referenceCopy = new File(localLibDest, libFile.getName());
                 try {
-                    java.nio.file.Files.copy(libFile.toPath(), referenceCopy.toPath(),
-                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    Files.copy(libFile.toPath(), referenceCopy.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING);
                     logger.info("Preserved original local library: " + libFile.getName());
                 } catch (Exception e) {
                     logger.warning("Could not preserve local library archive " + libFile.getName() + ": " + e.getMessage());
@@ -906,7 +914,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
         for (File child : children) {
             if (child.isDirectory()) {
                 copied += copyXmlReferencesRecursively(child, sourceRoot, targetRoot);
-            } else if (child.isFile() && child.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".xml")) {
+            } else if (child.isFile() && child.getName().toLowerCase(Locale.ROOT).endsWith(".xml")) {
                 try {
                     String relative = sourceRoot.toPath().relativize(child.toPath()).toString();
                     File out = new File(targetRoot, relative);
@@ -914,7 +922,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
                     if (parent != null && !parent.mkdirs() && !parent.isDirectory()) {
                         throw new IOException("Could not create " + parent.getAbsolutePath());
                     }
-                    java.nio.file.Files.copy(child.toPath(), out.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    Files.copy(child.toPath(), out.toPath(), StandardCopyOption.REPLACE_EXISTING);
                     copied++;
                 } catch (Exception e) {
                     logger.warning("Could not preserve original XML reference " + child.getName() + ": " + e.getMessage());
@@ -930,8 +938,8 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
             if (!targetDir.exists() && !targetDir.mkdirs() && !targetDir.isDirectory()) {
                 throw new IOException("Could not create " + targetDir.getAbsolutePath());
             }
-            java.nio.file.Files.copy(source.toPath(), new File(targetDir, source.getName()).toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(source.toPath(), new File(targetDir, source.getName()).toPath(),
+                    StandardCopyOption.REPLACE_EXISTING);
             return 1;
         } catch (Exception e) {
             logger.warning("Could not preserve original reference " + source.getName() + ": " + e.getMessage());
@@ -993,7 +1001,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
         File customJavaDirectory = new File(wq.b(scId), "custom_java");
         if (!options.convertJavaToBlocks && !customJavaDirectory.exists()) customJavaDirectory.mkdirs();
 
-        java.util.List<File> allFiles = new ArrayList<>();
+        List<File> allFiles = new ArrayList<>();
         collectSourceFiles(javaSrc, allFiles);
         if (kotlinSrc != null && kotlinSrc.isDirectory() && !kotlinSrc.equals(javaSrc)) collectSourceFiles(kotlinSrc, allFiles);
         int copied = 0;
@@ -1043,8 +1051,8 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
             File target = new File(javaDestination, file.getName());
             if (target.exists()) {
                 try {
-                    if (java.util.Arrays.equals(java.nio.file.Files.readAllBytes(target.toPath()),
-                            java.nio.file.Files.readAllBytes(file.toPath()))) continue;
+                    if (Arrays.equals(Files.readAllBytes(target.toPath()),
+                            Files.readAllBytes(file.toPath()))) continue;
                 } catch (Exception ignored) { }
                 String packageName = classified == null ? "" : classified.packageName;
                 String previousPackage = firstPackageByName.get(file.getName());
@@ -1054,7 +1062,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
                 continue;
             }
             try {
-                java.nio.file.Files.copy(file.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                Files.copy(file.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
                 firstPackageByName.put(file.getName(), classified == null ? "" : classified.packageName);
                 copied++;
             } catch (Exception e) {
@@ -1071,7 +1079,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
         if (root == null || !root.isDirectory()) return;
         File[] children = root.listFiles();
         if (children == null) return;
-        java.util.Arrays.sort(children, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        Arrays.sort(children, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
         for (File child : children) {
             if (child.isDirectory()) collectSourceFiles(child, out);
             else if (child.isFile() && (child.getName().endsWith(".java") || child.getName().endsWith(".kt"))) out.add(child);
@@ -1079,7 +1087,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
     }
 
     private String readUtf8(File file) throws IOException {
-        return new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
     }
 
     private String adaptActivitySource(String source, ClassifiedSource activity,
@@ -1093,7 +1101,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
             String newName = mapping.getValue();
             if (!oldName.equals(newName)) {
                 adapted = adapted.replaceAll("\\b" + Pattern.quote(oldName) + "\\b",
-                        java.util.regex.Matcher.quoteReplacement(newName));
+                        Matcher.quoteReplacement(newName));
             }
         }
         // Update layout references too; XML names and Sketchware screen names may differ.
@@ -1103,12 +1111,12 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
             String newLayout = mapping.getValue();
             if (oldLayout == null || newLayout == null || oldLayout.equals(newLayout)) continue;
             adapted = adapted.replaceAll("R\\.layout\\." + Pattern.quote(oldLayout) + "\\b",
-                    java.util.regex.Matcher.quoteReplacement("R.layout." + newLayout));
+                    Matcher.quoteReplacement("R.layout." + newLayout));
             String oldBinding = bindingClassForLayout(oldLayout);
             String newBinding = bindingClassForLayout(newLayout);
             if (!oldBinding.equals(newBinding)) {
                 adapted = adapted.replaceAll("\\b" + Pattern.quote(oldBinding) + "\\b",
-                        java.util.regex.Matcher.quoteReplacement(newBinding));
+                        Matcher.quoteReplacement(newBinding));
             }
         }
         String originalPackage = activity == null ? "" : activity.packageName;
@@ -1116,19 +1124,19 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
         if (!targetPackage.isEmpty() && !targetPackage.equals(originalPackage)) {
             // Keep access to helper classes in the original package.
              
-            java.util.regex.Pattern packagePattern = java.util.regex.Pattern.compile("(?m)^\\s*package\\s+[A-Za-z0-9_.]+\\s*;?");
-            java.util.regex.Matcher packageMatcher = packagePattern.matcher(adapted);
+            Pattern packagePattern = Pattern.compile("(?m)^\\s*package\\s+[A-Za-z0-9_.]+\\s*;?");
+            Matcher packageMatcher = packagePattern.matcher(adapted);
             if (packageMatcher.find()) {
-                adapted = packageMatcher.replaceFirst(java.util.regex.Matcher.quoteReplacement("package " + targetPackage + ";"));
+                adapted = packageMatcher.replaceFirst(Matcher.quoteReplacement("package " + targetPackage + ";"));
                 if (originalPackage != null && !originalPackage.isEmpty() && !originalPackage.equals(targetPackage)) {
                     adapted = adapted.replaceFirst("(?m)^package " + Pattern.quote(targetPackage) + ";\\s*",
-                            java.util.regex.Matcher.quoteReplacement("package " + targetPackage + ";\\nimport " + originalPackage + ".*;\\n"));
+                            Matcher.quoteReplacement("package " + targetPackage + ";\\nimport " + originalPackage + ".*;\\n"));
                 }
             } else {
                 adapted = "package " + targetPackage + ";\\n" + adapted;
                 if (originalPackage != null && !originalPackage.isEmpty() && !originalPackage.equals(targetPackage)) {
                     adapted = adapted.replaceFirst("(?m)^package " + Pattern.quote(targetPackage) + ";\\s*",
-                            java.util.regex.Matcher.quoteReplacement("package " + targetPackage + ";\\nimport " + originalPackage + ".*;\\n"));
+                            Matcher.quoteReplacement("package " + targetPackage + ";\\nimport " + originalPackage + ".*;\\n"));
                 }
             }
         }
@@ -1136,7 +1144,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
          
         if (activity != null && activity.simpleClassName != null && !activity.simpleClassName.equals(outputClassName)) {
             adapted = adapted.replaceAll("\\b" + Pattern.quote(activity.simpleClassName) + "\\b",
-                    java.util.regex.Matcher.quoteReplacement(outputClassName));
+                    Matcher.quoteReplacement(outputClassName));
         }
         return adapted;
     }
@@ -1260,7 +1268,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
     private void preserveOriginalGradleConfiguration(File projectRoot, File appModuleDir, String filesPath) {
         if (projectRoot == null || !projectRoot.isDirectory()) return;
         File outRoot = new File(filesPath, "android_studio_original/gradle_project");
-        java.util.LinkedHashSet<File> preserved = new java.util.LinkedHashSet<>();
+        LinkedHashSet<File> preserved = new LinkedHashSet<>();
         String[] rootFiles = {"build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts",
                 "gradle.properties", "gradle/libs.versions.toml"};
         for (String relative : rootFiles) {
@@ -1291,7 +1299,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
                 File dest = new File(outRoot, relative);
                 File parent = dest.getParentFile();
                 if (parent != null && !parent.exists() && !parent.mkdirs() && !parent.isDirectory()) continue;
-                java.nio.file.Files.copy(source.toPath(), dest.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                Files.copy(source.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
                 copied++;
             } catch (Exception e) {
                 logger.warning("Could not preserve original Gradle file " + source.getAbsolutePath() + ": " + e.getMessage());
@@ -1342,7 +1350,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
                         logger.warning("Could not create native library directory: " + parent);
                         continue;
                     }
-                    java.nio.file.Files.copy(file.toPath(), out.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    Files.copy(file.toPath(), out.toPath(), StandardCopyOption.REPLACE_EXISTING);
                     copied++;
                     if (!relative.matches("(?i).*(armeabi|armeabi-v7a|arm64-v8a|x86|x86_64)/[^/]+\\.so$")) {
                         logger.warning("Prebuilt .so has no recognizable ABI directory: " + relative
@@ -1449,7 +1457,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
                 if (!"build".equals(n) && !".git".equals(n)) collectSystemLoadLibraryNames(child, names, depth + 1);
             } else if (child.isFile() && (child.getName().endsWith(".java") || child.getName().endsWith(".kt"))) {
                 try {
-                    String source = new String(java.nio.file.Files.readAllBytes(child.toPath()), StandardCharsets.UTF_8);
+                    String source = new String(Files.readAllBytes(child.toPath()), StandardCharsets.UTF_8);
                     Matcher matcher = pattern.matcher(source);
                     while (matcher.find()) names.add(matcher.group(1));
                 } catch (Exception e) {
@@ -1547,8 +1555,8 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
         boolean success = false;
         try {
             if (jar) {
-                java.nio.file.Files.copy(archive.toPath(), new File(target, "classes.jar").toPath(),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                Files.copy(archive.toPath(), new File(target, "classes.jar").toPath(),
+                        StandardCopyOption.REPLACE_EXISTING);
             } else {
                 extractLocalArchiveSafely(archive, target);
                 int aarNativeCount = copySharedLibrariesOnly(new File(target, "jni"),
@@ -1567,7 +1575,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
                 File consumer = new File(target, "consumer-rules.pro");
                 File proguard = new File(target, "proguard.txt");
                 if (!proguard.isFile() && consumer.isFile()) {
-                    java.nio.file.Files.copy(consumer.toPath(), proguard.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    Files.copy(consumer.toPath(), proguard.toPath(), StandardCopyOption.REPLACE_EXISTING);
                 }
             }
 
@@ -1625,13 +1633,13 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
     private void createEmptyJar(File file) throws IOException {
         File parent = file.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) throw new IOException("Cannot create directory for resource-only AAR.");
-        try (java.util.jar.JarOutputStream ignored = new java.util.jar.JarOutputStream(new FileOutputStream(file))) { }
+        try (JarOutputStream ignored = new JarOutputStream(new FileOutputStream(file))) { }
     }
 
     private String extractManifestPackage(File manifest) {
         try {
             String xml = readUtf8(manifest);
-            java.util.regex.Matcher matcher = Pattern.compile("<manifest\\b[^>]*\\bpackage\\s*=\\s*[\\\"']([^\\\"']+)[\\\"']", Pattern.CASE_INSENSITIVE).matcher(xml);
+            Matcher matcher = Pattern.compile("<manifest\\b[^>]*\\bpackage\\s*=\\s*[\\\"']([^\\\"']+)[\\\"']", Pattern.CASE_INSENSITIVE).matcher(xml);
             return matcher.find() ? matcher.group(1).trim() : "";
         } catch (Exception e) {
             logger.warning("Could not read package name from local AAR manifest: " + e.getMessage());
@@ -1640,8 +1648,8 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
     }
 
     private String sha256File(File file) throws Exception {
-        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
-        try (InputStream input = new java.io.FileInputStream(file)) {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream input = new FileInputStream(file)) {
             byte[] buffer = new byte[8192];
             int count;
             while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
@@ -1670,12 +1678,12 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
         byte[] buffer = new byte[16384];
         int entryCount = 0;
         long expandedBytes = 0;
-        java.util.Set<String> seenPaths = new java.util.HashSet<>();
+        Set<String> seenPaths = new HashSet<>();
         String canonicalRoot;
         try {
             canonicalRoot = tempDest.getCanonicalPath() + File.separator;
-            try (ZipInputStream zis = new ZipInputStream(new java.io.BufferedInputStream(
-                    new java.io.FileInputStream(zipFile)))) {
+            try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(
+                    new FileInputStream(zipFile)))) {
                 ZipEntry entry;
                 while ((entry = zis.getNextEntry()) != null) {
                     if (++entryCount > maxEntries) throw new IOException("ZIP contains too many entries (limit " + maxEntries + ").");
@@ -1745,12 +1753,12 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
             String activityJavaName = fileNameToActivityJavaName(fileName);
 
             ViewInfo viewInfo = extractImportedViewInfo(layouts, fileName);
-            java.util.Set<String> knownViewIds = viewInfo.ids;
+            Set<String> knownViewIds = viewInfo.ids;
             Map<String, Integer> knownViewTypes = viewInfo.types;
 
             String javaSource;
             try {
-                javaSource = new String(java.nio.file.Files.readAllBytes(cs.file.toPath()), "UTF-8");
+                javaSource = new String(Files.readAllBytes(cs.file.toPath()), "UTF-8");
             } catch (Exception e) {
                 logger.warning("Could not read " + cs.file.getName() + " for logic conversion: " + e.getMessage());
                 continue;
@@ -1818,8 +1826,8 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
     }
 
     private static final class ViewInfo {
-        final java.util.Set<String> ids = new java.util.LinkedHashSet<>();
-        final Map<String, Integer> types = new java.util.LinkedHashMap<>();
+        final Set<String> ids = new LinkedHashSet<>();
+        final Map<String, Integer> types = new LinkedHashMap<>();
     }
 
     /** Reads imported widget data so event IDs and types match the actual screen. */
@@ -1893,7 +1901,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
         File gradleFile = new File(appModuleDir, "build.gradle");
         if (!gradleFile.isFile()) gradleFile = new File(appModuleDir, "build.gradle.kts");
         String original = gradleFile.isFile()
-                ? new String(java.nio.file.Files.readAllBytes(gradleFile.toPath()), StandardCharsets.UTF_8) : "";
+                ? new String(Files.readAllBytes(gradleFile.toPath()), StandardCharsets.UTF_8) : "";
         List<GradleDependency> dependencies = new ArrayList<>();
         if (options.importGradleDependencies) {
             dependencies.addAll(new GradleParser().parseDependencyList(original));
@@ -1910,7 +1918,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
         metadata.versionName = input.versionName == null ? "1.0" : input.versionName;
         metadata.g = true;
         String generated = Lx.getBuildGradleString(parsed.compileSdk, parsed.minSdk,
-                String.valueOf(parsed.targetSdk), metadata, parsed.viewBindingEnabled);
+                String.valueOf(parsed.targetSdk), metadata, parsed.viewBindingEnabled, parsed.buildConfigEnabled);
         // Preserve the source minify setting in both the custom Gradle file and Neo's project settings.
         // Preserve the source project's explicit release setting in the imported custom
          
@@ -1982,7 +1990,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
         }
         writeUtf8(new File(customGradleDir, "app_build.gradle"), generated);
         if (original.contains("plugins {") || original.contains("plugins{")) {
-            java.util.regex.Matcher pluginMatcher = Pattern.compile("(?m)^\\s*id\\s+['\"]([^'\"]+)['\"](?:\\s+version\\s+['\"]([^'\"]+)['\"])?").matcher(original);
+            Matcher pluginMatcher = Pattern.compile("(?m)^\\s*id\\s+['\"]([^'\"]+)['\"](?:\\s+version\\s+['\"]([^'\"]+)['\"])?").matcher(original);
             while (pluginMatcher.find()) {
                 String pluginId = pluginMatcher.group(1);
                 if (!"com.android.application".equals(pluginId)
@@ -1992,7 +2000,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
                 }
             }
         }
-        writeUtf8(new File(customGradleDir, "build.gradle"), Lx.c("8.12.0", "4.4.2"));
+        writeUtf8(new File(customGradleDir, "build.gradle"), Lx.c(BuildToolVersions.getSelectedAgpVersion(context), "4.4.2"));
         writeUtf8(new File(customGradleDir, "settings.gradle"), Lx.a());
         writeUtf8(new File(customGradleDir, "gradle.properties"),
                 "android.useAndroidX=true\nandroid.enableJetifier=true\norg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\n");
@@ -2037,7 +2045,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
     private List<GradleDependency> resolveVersionCatalogDependencies(String buildFile, File projectRoot) {
         List<GradleDependency> result = new ArrayList<>();
         if (buildFile == null || projectRoot == null) return result;
-        java.util.regex.Pattern usePattern = Pattern.compile(
+        Pattern usePattern = Pattern.compile(
                 "(?m)\\b(implementation|api|runtimeOnly|compileOnly)\\s*\\(?\\s*libs\\.([A-Za-z0-9_.-]+)");
         Matcher uses = usePattern.matcher(buildFile);
         if (!uses.find()) return result;
@@ -2047,12 +2055,12 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
             return result;
         }
         try {
-            Map<String, String> versions = new java.util.LinkedHashMap<>();
-            Map<String, String> libraries = new java.util.LinkedHashMap<>();
+            Map<String, String> versions = new LinkedHashMap<>();
+            Map<String, String> libraries = new LinkedHashMap<>();
             String section = "";
             String currentKey = null;
             StringBuilder currentValue = new StringBuilder();
-            for (String raw : java.nio.file.Files.readAllLines(catalog.toPath(), StandardCharsets.UTF_8)) {
+            for (String raw : Files.readAllLines(catalog.toPath(), StandardCharsets.UTF_8)) {
                 String line = raw.replaceFirst("\\s+#.*$", "").trim();
                 if (line.isEmpty()) continue;
                 if (line.startsWith("[") && line.endsWith("]")) {
@@ -2094,7 +2102,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
                 if ("versions".equals(section)) versions.put(currentKey, currentValue.toString());
                 if ("libraries".equals(section)) libraries.put(currentKey, currentValue.toString());
             }
-            Map<String, String[]> resolved = new java.util.LinkedHashMap<>();
+            Map<String, String[]> resolved = new LinkedHashMap<>();
             for (Map.Entry<String, String> entry : libraries.entrySet()) {
                 String key = entry.getKey(); String value = entry.getValue();
                 String group = tomlString(value, "group");
@@ -2114,12 +2122,12 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
                     Matcher nested = Pattern.compile("version\\s*=\\s*\\{[^}]*\\b(?:strictly|require|prefer)\\s*=\\s*\"([^\"]+)\"").matcher(value);
                     if (nested.find()) version = nested.group(1);
                 }
-                String accessor = key.replace('-', '.').replace('_', '.').replaceAll("\\.+", ".").toLowerCase(java.util.Locale.ROOT);
+                String accessor = key.replace('-', '.').replace('_', '.').replaceAll("\\.+", ".").toLowerCase(Locale.ROOT);
                 resolved.put(accessor, new String[]{group, artifact, version == null ? "" : version});
             }
             uses.reset();
             while (uses.find()) {
-                String config = uses.group(1); String alias = uses.group(2).replaceAll("\\.+", ".").toLowerCase(java.util.Locale.ROOT);
+                String config = uses.group(1); String alias = uses.group(2).replaceAll("\\.+", ".").toLowerCase(Locale.ROOT);
                 String[] coord = resolved.get(alias);
                 if (coord == null) {
                     logger.warning("Unresolved Gradle Version Catalog alias libs." + alias + "; original source is preserved but dependency must be reviewed manually.");
@@ -2149,7 +2157,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
     private static void writeUtf8(File file, String content) throws IOException {
         File parent = file.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) throw new IOException("Could not create directory: " + parent);
-        java.nio.file.Files.write(file.toPath(), content.getBytes(StandardCharsets.UTF_8));
+        Files.write(file.toPath(), content.getBytes(StandardCharsets.UTF_8));
     }
 
     private String resolveLauncherFileName(List<ClassifiedSource> sources, ParsedManifest manifest) {
@@ -2296,7 +2304,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
                 String fqcn = rawClass.startsWith(".") ? originalPackage + rawClass
                         : (rawClass.indexOf('.') < 0 ? originalPackage + "." + rawClass : rawClass);
                 xml = xml.replaceFirst("android:name=\"[^\"]*\"",
-                        java.util.regex.Matcher.quoteReplacement("android:name=\"" + xmlAttributeValue(fqcn) + "\""));
+                        Matcher.quoteReplacement("android:name=\"" + xmlAttributeValue(fqcn) + "\""));
             }
             out.append(xml).append('\n');
         }
@@ -2321,15 +2329,15 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
 
     private String stripDefaultLauncherIntentFilter(String rawXml) {
         if (rawXml == null || rawXml.trim().isEmpty()) return "";
-        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(
+        Pattern pattern = Pattern.compile(
                 "(?is)<intent-filter\\b[^>]*>.*?</intent-filter>");
-        java.util.regex.Matcher matcher = pattern.matcher(rawXml);
+        Matcher matcher = pattern.matcher(rawXml);
         StringBuffer out = new StringBuffer();
         while (matcher.find()) {
             String block = matcher.group();
             boolean launcher = block.contains("android.intent.action.MAIN")
                     && block.contains("android.intent.category.LAUNCHER");
-            matcher.appendReplacement(out, launcher ? "" : java.util.regex.Matcher.quoteReplacement(block));
+            matcher.appendReplacement(out, launcher ? "" : Matcher.quoteReplacement(block));
         }
         matcher.appendTail(out);
         return out.toString();
@@ -2337,7 +2345,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
 
     private String readImportedProguardRules(ParsedGradle gradle, File appModuleDir) {
         StringBuilder combined = new StringBuilder();
-        java.util.LinkedHashSet<String> paths = new java.util.LinkedHashSet<>();
+        LinkedHashSet<String> paths = new LinkedHashSet<>();
         // Read user .pro files from proguardFiles/consumerProguardFiles, not getDefaultProguardFile().
          
          
@@ -2347,7 +2355,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
             if (!gradleFile.isFile()) gradleFile = new File(appModuleDir, "build.gradle.kts");
             if (gradleFile.isFile()) {
                 try {
-                    String buildText = new String(java.nio.file.Files.readAllBytes(gradleFile.toPath()), StandardCharsets.UTF_8);
+                    String buildText = new String(Files.readAllBytes(gradleFile.toPath()), StandardCharsets.UTF_8);
                     Matcher declaration = Pattern.compile("(?is)\\b(?:consumerProguardFiles?|proguardFiles?)\\b([^;\\n]*(?:\\n(?!\\s*\\}).*){0,8})").matcher(buildText);
                     while (declaration.find()) {
                         Matcher fileName = Pattern.compile("['\"]([^'\"]+\\.pro)['\"]", Pattern.CASE_INSENSITIVE).matcher(declaration.group(1));
@@ -2379,7 +2387,7 @@ public class ASProjectImporter extends AsyncTask<Void, String, ASProjectImporter
             File file = new File(path);
             if (!file.isFile()) continue;
             try {
-                String content = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+                String content = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
                 if (!content.trim().isEmpty()) {
                     if (combined.length() > 0) combined.append("\n\n");
                     combined.append("# Imported from ").append(file.getName()).append('\n').append(content.trim());

@@ -70,7 +70,7 @@ public class DebugActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#16161E")); // Deep Modern Dark
+        root.setBackgroundColor(Color.parseColor("#16161E"));
         root.setPadding(dpToPx(24), dpToPx(40), dpToPx(24), dpToPx(24));
 
         TextView iconView = new TextView(this);
@@ -84,7 +84,7 @@ public class DebugActivity extends Activity {
         title.setText("App Crashed");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        title.setTextColor(Color.parseColor("#F7768E")); // Soft Pastel Red
+        title.setTextColor(Color.parseColor("#F7768E"));
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, dpToPx(8), 0, 0);
         root.addView(title);
@@ -94,7 +94,7 @@ public class DebugActivity extends Activity {
         exceptionView.setText(exceptionType);
         exceptionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         exceptionView.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        exceptionView.setTextColor(Color.parseColor("#A9B1D6")); // Soft Gray/Blue
+        exceptionView.setTextColor(Color.parseColor("#A9B1D6"));
         exceptionView.setGravity(Gravity.CENTER);
         exceptionView.setPadding(0, dpToPx(8), 0, dpToPx(16));
         root.addView(exceptionView);
@@ -104,7 +104,7 @@ public class DebugActivity extends Activity {
             LinearLayout hintContainer = new LinearLayout(this);
             hintContainer.setPadding(dpToPx(16), dpToPx(12), dpToPx(16), dpToPx(12));
             GradientDrawable hintBg = new GradientDrawable();
-            hintBg.setColor(Color.parseColor("#2A2A3A")); // Slightly lighter card
+            hintBg.setColor(Color.parseColor("#2A2A3A"));
             hintBg.setCornerRadius(dpToPx(12));
             hintContainer.setBackground(hintBg);
 
@@ -112,7 +112,7 @@ public class DebugActivity extends Activity {
             hintView.setText("💡 Hint: " + friendlyMessage);
             hintView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             hintView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            hintView.setTextColor(Color.parseColor("#E0AF68")); // Pastel Yellow
+            hintView.setTextColor(Color.parseColor("#E0AF68"));
             hintContainer.addView(hintView);
             
             LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
@@ -127,14 +127,14 @@ public class DebugActivity extends Activity {
         LinearLayout terminalContainer = new LinearLayout(this);
         terminalContainer.setPadding(dpToPx(16), dpToPx(16), dpToPx(16), dpToPx(16));
         GradientDrawable terminalBg = new GradientDrawable();
-        terminalBg.setColor(Color.parseColor("#1A1B26")); // Deep Terminal Dark
+        terminalBg.setColor(Color.parseColor("#1A1B26"));
         terminalBg.setCornerRadius(dpToPx(16));
-        terminalBg.setStroke(dpToPx(1), Color.parseColor("#292E42")); // Soft Border
+        terminalBg.setStroke(dpToPx(1), Color.parseColor("#292E42"));
         terminalContainer.setBackground(terminalBg);
 
         TextView errorLog = new TextView(this);
         errorLog.setText(errorMessage);
-        errorLog.setTextColor(Color.parseColor("#9ECE6A")); // Pastel Green (Terminal vibe)
+        errorLog.setTextColor(Color.parseColor("#9ECE6A"));
         errorLog.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         errorLog.setTypeface(Typeface.MONOSPACE);
         errorLog.setTextIsSelectable(true);
@@ -223,9 +223,7 @@ public class DebugActivity extends Activity {
         return btn;
     }
 
-    /**
-     * Slide-up & Fade-in entry animation for a smooth UX.
-     */
+    
     private void animateView(View view, int delay) {
         view.setAlpha(0f);
         view.setTranslationY(dpToPx(30));

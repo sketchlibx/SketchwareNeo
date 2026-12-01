@@ -3,11 +3,16 @@ package neo.sketchware.plugin.ui;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.os.Bundle;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.View;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -18,6 +23,8 @@ import com.besome.sketch.lib.base.PaletteAwareAppCompatActivity;
 import androidx.core.content.ContextCompat;
 
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.RequestManager;
+import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -29,6 +36,7 @@ import com.google.android.material.snackbar.Snackbar;
 
 import org.json.JSONObject;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -71,12 +79,14 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
     private PluginManager.PluginInfo installedInfo;
     private String pluginId;
     private boolean busy;
+    private RequestManager imageRequests;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_plugin_details);
+        imageRequests = Glide.with(this);
         toolbar = findViewById(R.id.plugin_details_toolbar);
         setSupportActionBar(toolbar);
         toolbar.setNavigationOnClickListener(v -> finish());
@@ -94,7 +104,7 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
         useAction = findViewById(R.id.plugin_details_use_action);
 
         String serialized = getIntent().getStringExtra(EXTRA_CATALOG_JSON);
-        if (serialized != null && !serialized.isBlank()) {
+        if (!isBlank(serialized)) {
             try {
                 catalogItem = PluginCatalogItem.fromJson(new JSONObject(serialized));
                 pluginId = catalogItem.pluginId();
@@ -104,7 +114,7 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
             }
         } else {
             pluginId = getIntent().getStringExtra(EXTRA_PLUGIN_ID);
-            if (pluginId == null || pluginId.isBlank()) {
+            if (isBlank(pluginId)) {
                 showFatal("Plugin ID was not supplied.");
                 return;
             }
@@ -113,6 +123,7 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
     }
 
     private void render() {
+        if (isFinishing() || isDestroyed()) return;
         installedInfo = PluginManager.getInstalledPluginInfo(this, pluginId);
         if (catalogItem == null && installedInfo == null) {
             showFatal("This plugin is no longer installed. Rescan the plugin manager and try again.");
@@ -121,7 +132,7 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
         String displayName = catalogItem != null ? catalogItem.name() : installedInfo.name();
         String displayDeveloper = choose(catalogItem != null ? catalogItem.developer() : installedInfo.developer(), "Developer not provided");
         String installedVersion = installedInfo == null ? "" : installedInfo.version();
-        if ((installedVersion == null || installedVersion.isBlank()) && installedInfo != null) {
+        if ((isBlank(installedVersion)) && installedInfo != null) {
             installedVersion = PluginMarketplaceRepository.getInstalledVersion(this, pluginId);
         }
         String displayVersion = choose(catalogItem != null ? catalogItem.version() : installedVersion, "Version not provided");
@@ -136,11 +147,11 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
         developer.setText(displayDeveloper);
         version.setText("Version " + displayVersion + " · Plugin API v" + apiVersion);
         pluginIdText.setText(pluginId);
-        if (!iconUrl.isBlank() && iconUrl.startsWith("https://")) {
+        if (!isBlank(iconUrl) && iconUrl.startsWith("https://")) {
             icon.setImageTintList(null);
-            Glide.with(icon).load(iconUrl).centerCrop().placeholder(R.drawable.ic_mtrl_plugin).error(R.drawable.ic_mtrl_plugin).into(icon);
+            loadPluginImage(icon, iconUrl);
         } else {
-            Glide.with(icon).clear(icon);
+            clearPluginImage(icon);
             icon.setImageResource(R.drawable.ic_mtrl_plugin);
         }
 
@@ -156,12 +167,12 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
         sections.removeAllViews();
         addSection("Description", choose(description, "The developer has not provided a description."));
         String compatibility = "Required plugin API: v" + apiVersion + "; this host supports v" + PluginManager.getCurrentApiVersion() + ".";
-        if (!minHostVersion.isBlank()) compatibility += "\nMinimum Sketchware Neo version: " + minHostVersion + ".";
+        if (!isBlank(minHostVersion)) compatibility += "\nMinimum Sketchware Neo version: " + minHostVersion + ".";
         boolean compatible = apiVersion <= PluginManager.getCurrentApiVersion()
-                && (minHostVersion.isBlank() || PluginVersionUtils.compareVersions(BuildConfig.VERSION_NAME, minHostVersion) >= 0);
+                && (isBlank(minHostVersion) || PluginVersionUtils.compareVersions(BuildConfig.VERSION_NAME, minHostVersion) >= 0);
         compatibility += compatible ? "\nCompatible with this app version." : "\nThis extension is not compatible with the current app version.";
         addSection("Compatibility", compatibility);
-        if (catalogItem != null && !catalogItem.updatedAt().isBlank()) {
+        if (catalogItem != null && !isBlank(catalogItem.updatedAt())) {
             addSection("Last updated", catalogItem.updatedAt());
         }
 
@@ -194,11 +205,11 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
     private void bindActions(boolean compatible) {
         boolean hasInstalled = installedInfo != null;
         String installedVersion = hasInstalled ? installedInfo.version() : "";
-        if ((installedVersion == null || installedVersion.isBlank()) && hasInstalled) {
+        if ((isBlank(installedVersion)) && hasInstalled) {
             installedVersion = PluginMarketplaceRepository.getInstalledVersion(this, pluginId);
         }
-        boolean updateAvailable = hasInstalled && catalogItem != null && !catalogItem.version().isBlank()
-                && (installedVersion.isBlank() || PluginVersionUtils.compareVersions(catalogItem.version(), installedVersion) > 0);
+        boolean updateAvailable = hasInstalled && catalogItem != null && !isBlank(catalogItem.version())
+                && (isBlank(installedVersion) || PluginVersionUtils.compareVersions(catalogItem.version(), installedVersion) > 0);
         primaryAction.setVisibility(View.VISIBLE);
         primaryAction.setEnabled(!busy && compatible && (catalogItem != null ? (!hasInstalled || updateAvailable) : true));
         if (catalogItem != null) {
@@ -240,10 +251,9 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         cardParams.topMargin = dp(12);
         card.setLayoutParams(cardParams);
-        card.setRadius(dp(16));
+        card.setRadius(dp(24));
         card.setCardElevation(0);
-        card.setStrokeWidth(dp(1));
-        card.setStrokeColor(resolveOutlineVariant());
+        card.setStrokeWidth(0);
         card.setCardBackgroundColor(resolveSurfaceContainer());
 
         LinearLayout inner = new LinearLayout(this);
@@ -267,6 +277,20 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
         sections.addView(card);
     }
 
+    private void loadPluginImage(ImageView target, String url) {
+        if (target == null || imageRequests == null || isFinishing() || isDestroyed()) return;
+        imageRequests.load(url)
+                .centerCrop()
+                .placeholder(R.drawable.ic_mtrl_plugin)
+                .error(R.drawable.ic_mtrl_plugin)
+                .into(target);
+    }
+
+    private void clearPluginImage(ImageView target) {
+        if (target == null || imageRequests == null || isFinishing() || isDestroyed()) return;
+        imageRequests.clear(target);
+    }
+
     private void addScreenshots(List<String> screenshots) {
         if (screenshots == null || screenshots.isEmpty()) {
             addSection("Screenshots & previews", "No screenshots or previews provided.");
@@ -276,10 +300,9 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         params.topMargin = dp(12);
         card.setLayoutParams(params);
-        card.setRadius(dp(16));
+        card.setRadius(dp(24));
         card.setCardElevation(0);
-        card.setStrokeWidth(dp(1));
-        card.setStrokeColor(resolveOutlineVariant());
+        card.setStrokeWidth(0);
         card.setCardBackgroundColor(resolveSurfaceContainer());
         LinearLayout wrapper = new LinearLayout(this);
         wrapper.setPadding(dp(16), dp(14), dp(16), dp(16));
@@ -290,7 +313,7 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         heading.setTextColor(resolveOnSurface());
         wrapper.addView(heading);
-        android.widget.HorizontalScrollView horizontalScrollView = new android.widget.HorizontalScrollView(this);
+        HorizontalScrollView horizontalScrollView = new HorizontalScrollView(this);
         horizontalScrollView.setHorizontalScrollBarEnabled(false);
         LinearLayout imageRow = new LinearLayout(this);
         imageRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -303,7 +326,7 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
             imageParams.topMargin = dp(12);
             preview.setLayoutParams(imageParams);
             preview.setContentDescription("Plugin screenshot preview");
-            Glide.with(preview).load(url).centerCrop().placeholder(R.drawable.ic_mtrl_plugin).error(R.drawable.ic_mtrl_plugin).into(preview);
+            loadPluginImage(preview, url);
             preview.setOnClickListener(v -> openExternalUrl(url));
             imageRow.addView(preview);
         }
@@ -319,7 +342,7 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
         addLinkIfPresent(links, "Documentation", documentation);
         addLinkIfPresent(links, "Changelog", changelog);
         addLinkIfPresent(links, "Source code", sourceCode);
-        if (license != null && !license.isBlank()) links.add(new String[]{"License", license});
+        if (license != null && !isBlank(license)) links.add(new String[]{"License", license});
         if (links.isEmpty()) {
             addSection("Links", "No external links provided.");
             return;
@@ -328,10 +351,9 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         params.topMargin = dp(12);
         card.setLayoutParams(params);
-        card.setRadius(dp(16));
+        card.setRadius(dp(24));
         card.setCardElevation(0);
-        card.setStrokeWidth(dp(1));
-        card.setStrokeColor(resolveOutlineVariant());
+        card.setStrokeWidth(0);
         card.setCardBackgroundColor(resolveSurfaceContainer());
         LinearLayout inner = new LinearLayout(this);
         inner.setOrientation(LinearLayout.VERTICAL);
@@ -356,7 +378,7 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
     }
 
     private void addLinkIfPresent(List<String[]> links, String label, String url) {
-        if (url != null && !url.isBlank()) links.add(new String[]{label, url});
+        if (url != null && !isBlank(url)) links.add(new String[]{label, url});
     }
 
     private void confirmInstallOrUpdate() {
@@ -380,10 +402,10 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
                 if (item.apiVersion() > PluginManager.getCurrentApiVersion()) {
                     throw new IllegalStateException("This extension requires plugin API v" + item.apiVersion());
                 }
-                if (!item.minHostVersion().isBlank() && PluginVersionUtils.compareVersions(BuildConfig.VERSION_NAME, item.minHostVersion()) < 0) {
+                if (!isBlank(item.minHostVersion()) && PluginVersionUtils.compareVersions(BuildConfig.VERSION_NAME, item.minHostVersion()) < 0) {
                     throw new IllegalStateException("This extension requires Sketchware Neo " + item.minHostVersion() + " or later");
                 }
-                java.io.File file = PluginMarketplaceRepository.downloadAndVerify(getApplicationContext(), item);
+                File file = PluginMarketplaceRepository.downloadAndVerify(getApplicationContext(), item);
                 PluginManager.PluginInstallResult result = PluginManager.installAndLoad(getApplicationContext(), file, item.pluginId(), item.apiVersion(), item.version());
                 if (!result.success()) failure = result.error();
             } catch (Exception e) {
@@ -449,9 +471,9 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
         for (HashMap<String, Object> project : projects) {
             if (project == null) continue;
             String scId = yB.c(project, "sc_id");
-            if (scId == null || scId.isBlank() || jC.b(scId) == null) continue;
+            if (isBlank(scId) || jC.b(scId) == null) continue;
             String title = yB.c(project, "my_app_name");
-            if (title == null || title.isBlank()) title = "Project " + scId;
+            if (isBlank(title)) title = "Project " + scId;
             validProjects.add(project);
             labels.add(title + "  ·  " + scId);
         }
@@ -465,22 +487,53 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
         String detail = actions.isEmpty()
                 ? "Choose a project to open its editor. This extension has not registered source-editor commands; it may contribute blocks, components, or other hooks."
                 : "Choose a project to open the editor. " + actions.size() + " source-editor command(s) are registered; open a Java source file to use those commands from the editor actions menu.";
-        new MaterialAlertDialogBuilder(this).setTitle("Open extension in editor")
+        LinearLayout picker = new LinearLayout(this);
+        picker.setOrientation(LinearLayout.VERTICAL);
+        int horizontal = Math.round(getResources().getDisplayMetrics().density * 20);
+        picker.setPadding(horizontal, 0, horizontal, 0);
+        TextInputEditText search = new TextInputEditText(this);
+        search.setSingleLine(true);
+        search.setHint("Search projects by name or ID");
+        picker.addView(search, new LinearLayout.LayoutParams(-1, -2));
+        ListView projectList = new ListView(this);
+        projectList.setDivider(null);
+        picker.addView(projectList, new LinearLayout.LayoutParams(-1, Math.round(getResources().getDisplayMetrics().density * 300)));
+        ArrayList<String> filteredLabels = new ArrayList<>(labels);
+        ArrayAdapter<String> projectAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, filteredLabels);
+        projectList.setAdapter(projectAdapter);
+        com.google.android.material.dialog.MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
+                .setTitle("Open extension in editor")
                 .setMessage(detail)
-                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
-                    String scId = yB.c(validProjects.get(which), "sc_id");
-                    try {
-                        ProjectTracker.setScId(scId);
-                        Intent intent = new Intent(this, DesignActivity.class);
-                        intent.putExtra("sc_id", scId);
-                        intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                        startActivity(intent);
-                    } catch (Exception exception) {
-                        Toast.makeText(this, "Could not open the selected project: " + readableError(exception), Toast.LENGTH_LONG).show();
-                    }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+                .setView(picker)
+                .setNegativeButton("Cancel", null);
+        androidx.appcompat.app.AlertDialog dialog = builder.create();
+        projectList.setOnItemClickListener((parent, view, position, id) -> {
+            String selectedLabel = filteredLabels.get(position);
+            int originalIndex = labels.indexOf(selectedLabel);
+            if (originalIndex < 0) return;
+            String selectedScId = yB.c(validProjects.get(originalIndex), "sc_id");
+            try {
+                ProjectTracker.setScId(selectedScId);
+                Intent intent = new Intent(this, DesignActivity.class);
+                intent.putExtra("sc_id", selectedScId);
+                intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                dialog.dismiss();
+                startActivity(intent);
+            } catch (Exception exception) {
+                Toast.makeText(this, "Could not open the selected project: " + readableError(exception), Toast.LENGTH_LONG).show();
+            }
+        });
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                String query = s == null ? "" : s.toString().trim().toLowerCase(java.util.Locale.ROOT);
+                filteredLabels.clear();
+                for (String label : labels) if (label.toLowerCase(java.util.Locale.ROOT).contains(query)) filteredLabels.add(label);
+                projectAdapter.notifyDataSetChanged();
+            }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+        dialog.show();
     }
 
     private void setBusy(boolean value, String message) {
@@ -522,7 +575,7 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
     private int resolvePrimary() { return resolveAttr(R.attr.colorPrimary, R.color.md_theme_light_primary); }
     private int resolveOutlineVariant() { return resolveAttr(R.attr.colorOutlineVariant, R.color.md_theme_light_outline_variant); }
     private int resolveAttr(int attr, int fallbackRes) {
-        android.util.TypedValue value = new android.util.TypedValue();
+        TypedValue value = new TypedValue();
         if (getTheme().resolveAttribute(attr, value, true)) {
             if (value.resourceId != 0) return ContextCompat.getColor(this, value.resourceId);
             return value.data;
@@ -530,7 +583,8 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
         return ContextCompat.getColor(this, fallbackRes);
     }
 
-    private static String choose(String value, String fallback) { return value == null || value.isBlank() ? fallback : value; }
+    private static boolean isBlank(String value) { return value == null || value.trim().isEmpty(); }
+    private static String choose(String value, String fallback) { return isBlank(value) ? fallback : value; }
     private static String listOrUnavailable(List<String> values) { return values == null || values.isEmpty() ? "Not provided by this plugin." : "• " + TextUtils.join("\n• ", values); }
     private static String downloadsLabel(long value) { return value + " downloads"; }
     private static String formatBytes(long bytes) {
@@ -540,13 +594,13 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
     }
     private static String readableError(Throwable error) {
         String message = error == null ? null : error.getMessage();
-        if (message == null || message.isBlank()) message = error == null ? "Unknown error" : error.getClass().getSimpleName();
+        if (isBlank(message)) message = error == null ? "Unknown error" : error.getClass().getSimpleName();
         return message.length() > 500 ? message.substring(0, 500) + "…" : message;
     }
 
     @Override
     protected void onDestroy() {
-        if (icon != null) Glide.with(icon).clear(icon);
+        imageRequests = null;
         executor.shutdownNow();
         super.onDestroy();
     }

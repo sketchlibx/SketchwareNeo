@@ -18,6 +18,7 @@ public class AgentRun implements Serializable {
     public String prompt = "";
     /** Snapshot of reusable context captured when the task was queued. */
     public String reusableContext = "";
+    public String projectContext = "";
     public String status = QUEUED;
     public String currentStage = "Waiting for agent";
     public String plannerAgentId;
@@ -33,6 +34,7 @@ public class AgentRun implements Serializable {
     public String finalOutput = "";
     public String errorMessage = "";
     public String createdProjectId = "";
+    public int attempt = 1;
     public ArrayList<Event> events = new ArrayList<>();
 
     public void record(String stage, String message) {
@@ -41,6 +43,26 @@ public class AgentRun implements Serializable {
         if (events == null) events = new ArrayList<>();
         events.add(new Event(updatedAt, currentStage, message == null ? "" : message));
         while (events.size() > 80) events.remove(0);
+    }
+
+    public boolean isActive() {
+        return QUEUED.equals(status) || RUNNING.equals(status) || CANCELLING.equals(status);
+    }
+
+    public boolean canRetry() {
+        return FAILED.equals(status) || CANCELLED.equals(status);
+    }
+
+    public void beginRetry() {
+        String previous = currentStage == null ? "Stopped" : currentStage;
+        String reason = errorMessage == null || errorMessage.isEmpty() ? status : errorMessage;
+        if (events == null) events = new ArrayList<>();
+        events.clear();
+        attempt = Math.max(1, attempt) + 1;
+        status = QUEUED;
+        errorMessage = "";
+        finalOutput = "";
+        record("Queued", "Attempt " + attempt + ". Previous attempt ended at \"" + previous + "\": " + reason);
     }
 
     public static class Event implements Serializable {

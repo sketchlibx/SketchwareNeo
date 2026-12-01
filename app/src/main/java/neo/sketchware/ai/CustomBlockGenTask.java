@@ -10,48 +10,32 @@ import java.util.Set;
 public final class CustomBlockGenTask {
 
     private static final String SYSTEM_PROMPT =
-            "You are generating a CUSTOM PALETTE BLOCK definition for Sketchware Neo, a visual Android app " +
-            "builder. This is NOT a project's event logic - it's a new block TYPE added to the block palette " +
-            "that users can drag in and use like any built-in block. " +
-            "Reply with ONLY a single JSON object, no markdown fences, no extra text, in exactly this shape: " +
-            "{\"name\":\"internal unique block name, short, no spaces, e.g. myCustomBlock\"," +
-            "\"type\":\"one of: regular, c, e, s, b, d, v, a, f, l, p, h\"," +
-            "\"typeName\":\"return type label shown on the block if it returns a value, empty string if none\"," +
-            "\"spec\":\"the block's visible label with inline parameter placeholders\"," +
-            "\"spec2\":\"only used when type is 'e' (if-else) - the second branch's spec, empty string otherwise\"," +
-            "\"color\":\"a hex color like #4A90D9\"," +
-            "\"imports\":\"newline-separated fully qualified Java imports this block's code needs, empty string if none\"," +
-            "\"code\":\"the Java code template for this block\"}" +
-            " Block type meanings: 'regular' = plain statement/action block. 'c' = if-style control block " +
-            "(has an inner stack). 'e' = if-else style (has two inner stacks, needs spec2). 's' = returns a " +
-            "String value. 'b' = returns a Boolean value. 'd' = returns a Number value. 'v' = variable-style " +
-            "block. 'a' = returns a Map. 'f' = a stop/terminator block (like break/return, no inner stack " +
-            "continuation). 'l' = returns a List. 'p' = component-style block. 'h' = header/label block. " +
-            "Prefer 'regular', 's', 'b', or 'd' unless the request clearly needs control flow - those are safer " +
-            "and more predictable. " +
-            "Spec syntax for parameters (place these inline in the spec text where that parameter's input " +
-            "socket should appear): %s = string input socket, %b = boolean input socket, %d = number input " +
-            "socket, %f = decimal input socket, %i = integer input socket, %s.inputOnly = plain inline text field with no plug (not a socket for another block). " +
-            "For a special typed socket use %m.<kind> where <kind> is one of: varMap, view, textview, edittext, " +
-            "imageview, listview, list, listMap, listStr, listInt, intent, color, activity, resource, " +
-            "customViews, layout, anim, drawable, ResString. Every %m must be immediately followed by a dot and " +
-            "one of those exact kinds - never a bare %m. " +
-            "The code field is a Java code template processed by String.format with Java EXPRESSION TEXT as its " +
-            "arguments. Therefore use %s in code for EVERY input socket in the same left-to-right order, regardless " +
-            "of whether the spec socket is %s, %b, %d, %f, %i, %s.inputOnly, or typed %m.<kind>. Never use %b or %d in " +
-            "the code template: those format the expression text itself and break generated Java. For type 'c', " +
-            "append exactly one additional %s placeholder for its inner stack; for type 'e', append two %s stack " +
-            "placeholders after all spec inputs. Use no stack placeholders for other types. Do not put literal " +
-            "formatter tokens inside Java string literals. Keep the code minimal, correct Java, and match the exact " +
-            "placeholder count/order required by the spec and block type.";
+            "Create one Sketchware Neo custom palette block (not event logic). Return ONLY JSON keys: name,type,typeName,spec,spec2,color,imports,code. " +
+            "type must be regular,c,e,s,b,d,v,a,f,l,p or h. regular=action; c=one inner stack; e=two stacks and spec2; " +
+            "s/b/d=String/Boolean/Number result; v=variable; a=Map; f=terminator; l=List; p=component; h=header. " +
+            "Prefer regular/s/b/d unless control flow is required. Spec sockets: %s string, %b boolean, %d number, %f decimal, %i integer, " +
+            "%s.inputOnly text, or %m.<kind> using a supported exact Sketchware type (varMap,view,textview,edittext,imageview,listview,list,listMap,listStr,listInt,intent,color,activity,resource,customViews,layout,anim,drawable,ResString). " +
+            "In code, use numbered %s placeholders (%1$s,%2$s,...) for every spec input in left-to-right order, including boolean/number/typed inputs. " +
+            "Append one extra %s for type c or two for e; none for other types. Do not put formatter tokens inside Java string literals. " +
+            "Use valid minimal Java, imports required by code, unique short camelCase name, and a hex color. No Markdown or explanation.";
 
     private CustomBlockGenTask() {}
 
     public static void generate(Context context, String existingBlockNames, String userPrompt, AiResponseCallback callback) {
-        StringBuilder fullPrompt = new StringBuilder(userPrompt);
+        if (callback == null) return;
+        if (userPrompt == null || userPrompt.trim().isEmpty()) {
+            callback.onFailure("Describe the custom block to create first.");
+            return;
+        }
+        StringBuilder fullPrompt = new StringBuilder(userPrompt.trim());
         if (existingBlockNames != null && !existingBlockNames.isEmpty()) {
-            fullPrompt.append("\n\nThese block names already exist in this palette, so \"name\" must NOT match any of them:\n")
-                    .append(existingBlockNames);
+            String namesForPrompt = existingBlockNames;
+            AiProvider activeProvider = AiManager.getActiveProvider(context);
+            int namesLimit = activeProvider != null && activeProvider.isLocal() ? 350 : 1800;
+            if (namesForPrompt.length() > namesLimit) {
+                namesForPrompt = namesForPrompt.substring(namesForPrompt.length() - namesLimit);
+            }
+            fullPrompt.append("\n\nExisting block names (do not reuse):\n").append(namesForPrompt);
         }
 
         AiManager.sendPrompt(context, SYSTEM_PROMPT, fullPrompt.toString(), AiManager.Feature.CUSTOM_BLOCKS, new AiResponseCallback() {

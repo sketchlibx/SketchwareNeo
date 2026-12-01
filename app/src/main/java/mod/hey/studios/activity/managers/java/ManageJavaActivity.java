@@ -58,6 +58,7 @@ import pro.sketchware.utility.FileResConfig;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.ThemeUtils;
+import android.widget.ImageView;
 
 @SuppressLint("SetTextI18n")
 public class ManageJavaActivity extends BaseAppCompatActivity {
@@ -93,6 +94,7 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
         super.onCreate(savedInstanceState);
         binding = ManageFileBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        binding.filesListRecyclerView.setItemAnimator(null);
 
         sc_id = getIntent().getStringExtra("sc_id");
         Helper.fixFileprovider();
@@ -402,8 +404,7 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
             FileUtil.writeFile(fpu.getManifestJava(sc_id), "");
         }
 
-        isTreeViewEnabled = ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_TREE_VIEW)
-                            && ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_JAVA_TREE_VIEW);
+        isTreeViewEnabled = ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_TREE_VIEW);
 
         if (isTreeViewEnabled) {
             if (rootNodes.isEmpty()) {
@@ -632,7 +633,7 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
         int pad = SketchwareUtil.dpToPx(16);
         row.setPadding(pad, pad, pad, pad);
 
-        android.widget.ImageView icon = new android.widget.ImageView(this);
+        ImageView icon = new ImageView(this);
         icon.setImageResource(iconRes);
         icon.setColorFilter(ThemeUtils.getColor(this, R.attr.colorOnSurfaceVariant));
         row.addView(icon, new LinearLayout.LayoutParams(SketchwareUtil.dpToPx(24), SketchwareUtil.dpToPx(24)));

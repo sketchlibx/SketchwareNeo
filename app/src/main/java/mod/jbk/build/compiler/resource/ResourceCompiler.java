@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.UUID;
 
 import a.a.a.Jp;
 import a.a.a.ProjectBuilder;
@@ -22,6 +23,7 @@ import mod.jbk.util.LogUtil;
 import pro.sketchware.SketchApplication;
 import pro.sketchware.utility.BinaryExecutor;
 import pro.sketchware.utility.FileUtil;
+import pro.sketchware.xml.AndroidResourceStringEscaper;
 
 /**
  * A class responsible for compiling a Project's resources.
@@ -222,7 +224,7 @@ public class ResourceCompiler {
             if (filesInCompiledResourcesPath != null) {
                 for (File file : filesInCompiledResourcesPath) {
                     if (file.isFile()) {
-                        if (!file.getName().equals("project.zip") || !file.getName().equals("project-imported.zip")) {
+                        if (!file.getName().equals("project.zip") && !file.getName().equals("project-imported.zip")) {
                             args.add("-R");
                             args.add(file.getAbsolutePath());
                         }
@@ -280,6 +282,17 @@ public class ResourceCompiler {
 
         private void compileProjectResources(String outputPath) throws zy, MissingFileException {
             compilingAssertDirectoryExists(buildHelper.yq.resDirectoryPath);
+            try {
+                int normalizedFiles = AndroidResourceStringEscaper.normalizeValuesResources(
+                        new File(buildHelper.yq.resDirectoryPath));
+                if (normalizedFiles > 0) {
+                    LogUtil.d(TAG + ":cPR", "Normalized Android apostrophe escapes in "
+                            + normalizedFiles + " generated values XML file(s)");
+                }
+            } catch (IOException error) {
+                throw new zy("Could not normalize apostrophes in generated Android resource XML: "
+                        + error.getMessage());
+            }
 
             ArrayList<String> commands = new ArrayList<>();
             commands.add(aapt2.getAbsolutePath());
@@ -309,15 +322,19 @@ public class ResourceCompiler {
             LogUtil.d(TAG + ":cLLR", "About to compile " + localLibrariesCount
                     + " local " + (localLibrariesCount == 1 ? "library" : "libraries"));
             for (String localLibraryResDirectory : buildHelper.mll.getResLocalLibrary()) {
-                File localLibraryDirectory = new File(localLibraryResDirectory).getParentFile();
-                if (localLibraryDirectory != null) {
-                    compilingAssertDirectoryExists(localLibraryResDirectory);
+                File originalDirectory = new File(localLibraryResDirectory);
+                File localLibraryDirectory = originalDirectory.getParentFile();
+                if (localLibraryDirectory == null) continue;
 
+                compilingAssertDirectoryExists(localLibraryResDirectory);
+                File compileDirectory = originalDirectory;
+                try {
+                    compileDirectory = prepareResourceDirectory(originalDirectory, "local-resources");
                     ArrayList<String> commands = new ArrayList<>();
                     commands.add(aapt2.getAbsolutePath());
                     commands.add("compile");
                     commands.add("--dir");
-                    commands.add(localLibraryResDirectory);
+                    commands.add(compileDirectory.getAbsolutePath());
                     commands.add("-o");
                     commands.add(outputPath + File.separator + localLibraryDirectory.getName() + ".zip");
 
@@ -328,6 +345,10 @@ public class ResourceCompiler {
                         LogUtil.e(TAG, executor.getLog());
                         throw new zy(executor.getLog());
                     }
+                } catch (IOException error) {
+                    throw new zy("Could not prepare local library resources for AAPT2: " + error.getMessage());
+                } finally {
+                    deletePreparedResourceDirectory(originalDirectory, compileDirectory);
                 }
             }
         }
@@ -342,20 +363,30 @@ public class ResourceCompiler {
                     compilingAssertDirectoryExists(libraryResources);
 
                     if (isBuiltInLibraryRecompilingNeeded(cachedCompiledResources)) {
-                        ArrayList<String> commands = new ArrayList<>();
-                        commands.add(aapt2.getAbsolutePath());
-                        commands.add("compile");
-                        commands.add("--dir");
-                        commands.add(libraryResources);
-                        commands.add("-o");
-                        commands.add(cachedCompiledResources.getAbsolutePath());
+                        File originalDirectory = new File(libraryResources);
+                        File compileDirectory = originalDirectory;
+                        try {
+                            compileDirectory = prepareResourceDirectory(originalDirectory, "built-in-resources");
+                            ArrayList<String> commands = new ArrayList<>();
+                            commands.add(aapt2.getAbsolutePath());
+                            commands.add("compile");
+                            commands.add("--dir");
+                            commands.add(compileDirectory.getAbsolutePath());
+                            commands.add("-o");
+                            commands.add(cachedCompiledResources.getAbsolutePath());
 
-                        LogUtil.d(TAG + ":cBILR", "Now executing: " + commands);
-                        BinaryExecutor executor = new BinaryExecutor();
-                        executor.setCommands(commands);
-                        if (!executor.execute().isEmpty()) {
-                            LogUtil.e(TAG + ":cBILR", executor.getLog());
-                            throw new zy(executor.getLog());
+                            LogUtil.d(TAG + ":cBILR", "Now executing: " + commands);
+                            BinaryExecutor executor = new BinaryExecutor();
+                            executor.setCommands(commands);
+                            if (!executor.execute().isEmpty()) {
+                                LogUtil.e(TAG + ":cBILR", executor.getLog());
+                                throw new zy(executor.getLog());
+                            }
+                        } catch (IOException error) {
+                            throw new zy("Could not prepare built-in library resources for AAPT2: "
+                                    + error.getMessage());
+                        } finally {
+                            deletePreparedResourceDirectory(originalDirectory, compileDirectory);
                         }
                     } else {
                         LogUtil.d(TAG + ":cBILR", "Skipped resource recompilation for built-in library " + builtInLibrary.getName());
@@ -381,13 +412,28 @@ public class ResourceCompiler {
         }
 
         private void compileImportedResources(String outputPath) throws zy {
-            if (FileUtil.isExistFile(buildHelper.fpu.getPathResource(buildHelper.yq.sc_id))
-                    && new File(buildHelper.fpu.getPathResource(buildHelper.yq.sc_id)).length() != 0) {
+            File importedResourceDirectory = new File(buildHelper.fpu.getPathResource(buildHelper.yq.sc_id));
+            if (!importedResourceDirectory.exists()) return;
+            if (!importedResourceDirectory.isDirectory()) {
+                throw new zy("Imported project resources path is not a directory: "
+                        + importedResourceDirectory.getAbsolutePath());
+            }
+
+            File[] importedEntries = importedResourceDirectory.listFiles();
+            if (importedEntries == null) {
+                throw new zy("Could not list imported project resources: "
+                        + importedResourceDirectory.getAbsolutePath());
+            }
+            if (importedEntries.length == 0) return;
+
+            File compileDirectory = importedResourceDirectory;
+            try {
+                compileDirectory = prepareResourceDirectory(importedResourceDirectory, "project-imported-resources");
                 ArrayList<String> commands = new ArrayList<>();
                 commands.add(aapt2.getAbsolutePath());
                 commands.add("compile");
                 commands.add("--dir");
-                commands.add(buildHelper.fpu.getPathResource(buildHelper.yq.sc_id));
+                commands.add(compileDirectory.getAbsolutePath());
                 commands.add("-o");
                 commands.add(outputPath + File.separator + "project-imported.zip");
                 LogUtil.d(TAG + ":cIR", "Now executing: " + commands);
@@ -397,6 +443,40 @@ public class ResourceCompiler {
                     LogUtil.e(TAG, executor.getLog());
                     throw new zy(executor.getLog());
                 }
+            } catch (IOException error) {
+                throw new zy("Could not prepare imported project resources for AAPT2: " + error.getMessage());
+            } finally {
+                deletePreparedResourceDirectory(importedResourceDirectory, compileDirectory);
+            }
+        }
+
+        private File prepareResourceDirectory(File sourceDirectory, String stagingPrefix) throws IOException {
+            if (!AndroidResourceStringEscaper.needsApostropheNormalization(sourceDirectory)) {
+                return sourceDirectory;
+            }
+
+            File buildDirectory = new File(buildHelper.yq.binDirectoryPath);
+            if (!buildDirectory.isDirectory() && !buildDirectory.mkdirs() && !buildDirectory.isDirectory()) {
+                throw new IOException("Could not create temporary build directory: " + buildDirectory.getAbsolutePath());
+            }
+
+            File stagingDirectory = new File(buildDirectory, stagingPrefix + "-" + UUID.randomUUID());
+            try {
+                FileUtil.copyDirectory(sourceDirectory, stagingDirectory);
+                int normalizedFiles = AndroidResourceStringEscaper.normalizeValuesResources(stagingDirectory);
+                LogUtil.d(TAG + ":cIR", "Prepared a temporary resource copy and normalized "
+                        + normalizedFiles + " values XML file(s): " + sourceDirectory.getAbsolutePath());
+                return stagingDirectory;
+            } catch (IOException | RuntimeException error) {
+                FileUtil.deleteFile(stagingDirectory.getAbsolutePath());
+                if (error instanceof IOException) throw (IOException) error;
+                throw error;
+            }
+        }
+
+        private void deletePreparedResourceDirectory(File originalDirectory, File preparedDirectory) {
+            if (preparedDirectory != null && !preparedDirectory.equals(originalDirectory)) {
+                FileUtil.deleteFile(preparedDirectory.getAbsolutePath());
             }
         }
 

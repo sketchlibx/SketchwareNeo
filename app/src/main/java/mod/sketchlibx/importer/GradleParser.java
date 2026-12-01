@@ -8,6 +8,10 @@ import java.io.FileReader;
 import java.io.IOException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 import java.io.FileInputStream;
 import java.util.ArrayList;
@@ -26,9 +30,9 @@ import mod.hey.studios.project.proguard.ProguardHandler;
  *   applicationId "com.example"      ← Groovy (no equals)
  *   applicationId = "com.example"    ← Kotlin DSL (with equals)
  *
- * Does NOT attempt to evaluate variables or version catalog references
- * (e.g. libs.versions.toml). If a field resolves to a variable reference
- * instead of a literal, the safe default is kept and a warning is logged.
+ * Resolves simple, static integer variables used by versionCode without
+ * executing Gradle/Groovy code. Dynamic expressions and version-catalog
+ * references remain untouched and use the project's existing safe value.
  */
 public class GradleParser {
 
@@ -37,10 +41,12 @@ public class GradleParser {
     // ── Patterns for defaultConfig fields ─────────────────────────────────────
 
     // Both Groovy and KTS: optional '=' between key and value
+    private static final Pattern P_VARIABLE_REFERENCE = Pattern.compile(
+            "\\$\\{([A-Za-z_][A-Za-z0-9_.]*)\\}|\\$([A-Za-z_][A-Za-z0-9_.]*)");
     private static final Pattern P_APP_ID = Pattern.compile(
             "applicationId\\s*=?\\s*[\"']([^\"']+)[\"']");
     private static final Pattern P_VER_CODE = Pattern.compile(
-            "versionCode\\s*=?\\s*(\\d+)");
+            "\\bversionCode\\s*=?\\s*([^\\r\\n;}]+)");
     private static final Pattern P_VER_NAME = Pattern.compile(
             "versionName\\s*=?\\s*[\"']([^\"']+)[\"']");
     private static final Pattern P_MIN_SDK = Pattern.compile(
@@ -108,7 +114,8 @@ public class GradleParser {
         // ── App identity ───────────────────────────────────────────────────────
         result.applicationId = extractString(content, P_APP_ID,    result.applicationId);
         result.versionName   = extractString(content, P_VER_NAME,  result.versionName);
-        result.versionCode   = extractInt(content,    P_VER_CODE,   result.versionCode);
+        Integer resolvedVersionCode = extractVersionCode(content);
+        if (resolvedVersionCode != null) result.versionCode = resolvedVersionCode;
         result.minSdk        = extractInt(content,    P_MIN_SDK,    result.minSdk);
         result.targetSdk     = extractInt(content,    P_TARGET_SDK, result.targetSdk);
         result.compileSdk    = extractInt(content,    P_COMPILE_SDK, result.compileSdk);
@@ -126,7 +133,11 @@ public class GradleParser {
         } else if (isPresent(content, P_NAMESPACE)) {
             Log.w(TAG, "namespace is not a static Java-style package name; preserving the existing Sketchware package.");
         }
-        if (isPresent(content, P_VER_CODE)) result.explicitFields.add(ParsedGradle.FIELD_VERSION_CODE);
+        if (resolvedVersionCode != null) {
+            result.explicitFields.add(ParsedGradle.FIELD_VERSION_CODE);
+        } else if (P_VER_CODE.matcher(stripComments(content)).find()) {
+            Log.w(TAG, "versionCode is dynamic or could not be resolved statically; preserving the existing project version code.");
+        }
         if (isStaticString(result.appName) && isPresent(content, P_APP_NAME_RES_VALUE)) {
             result.explicitFields.add(ParsedGradle.FIELD_APP_NAME);
         }
@@ -141,11 +152,15 @@ public class GradleParser {
         if (isPresent(content, P_JAVA_VERSION))   result.explicitFields.add(ParsedGradle.FIELD_JAVA_VERSION);
 
         // ── viewBinding / dataBinding / multiDex ───────────────────────────────
-        String buildFeatures = extractNamedBlock(content, "buildFeatures");
+        String buildFeatures = extractNamedBlock(stripComments(content), "buildFeatures");
         if (buildFeatures != null) {
-            result.viewBindingEnabled = buildFeatures.contains("viewBinding") && !buildFeatures.matches("(?s).*viewBinding\\s*=?\\s*false.*");
-            result.dataBindingEnabled = buildFeatures.contains("dataBinding") && !buildFeatures.matches("(?s).*dataBinding\\s*=?\\s*false.*");
+            result.viewBindingEnabled = isGradleFeatureEnabled(buildFeatures, "viewBinding", false);
+            result.dataBindingEnabled = isGradleFeatureEnabled(buildFeatures, "dataBinding", false);
+            result.buildConfigEnabled = isGradleFeatureEnabled(buildFeatures, "buildConfig", true);
             result.explicitFields.add(ParsedGradle.FIELD_VIEW_BINDING);
+            if (Pattern.compile("(?m)\\bbuildConfig\\s*=?\\s*(?:true|false)\\b").matcher(buildFeatures).find()) {
+                result.explicitFields.add(ParsedGradle.FIELD_BUILD_CONFIG);
+            }
         }
         boolean multiDexMentioned = content.contains("multiDexEnabled")
                 || content.contains("androidx.multidex:multidex");
@@ -283,15 +298,297 @@ public class GradleParser {
     public List<GradleDependency> parseDependencyList(String content) {
         List<GradleDependency> result = new ArrayList<>();
         if (content == null) return result;
-        String block = extractDependenciesBlock(content);
+        String source = stripComments(content);
+        String block = extractDependenciesBlock(source);
         if (block == null) return result;
+        Map<String, String> stringVariables = collectStaticStringVariables(source);
         Matcher m = P_DEPENDENCY.matcher(block);
         while (m.find()) {
             String version = m.group(4);
+            if (version != null && !version.isEmpty()) {
+                version = resolveStaticString(version, stringVariables);
+                // Dynamic Gradle expressions, catalog providers and property lookups are
+                // intentionally left to Gradle rather than sent to the Maven-only resolver.
+                if (version == null || version.contains("$") || version.contains("libs.")) continue;
+            }
             result.add(new GradleDependency(m.group(1), m.group(2), m.group(3),
                     version == null || version.isEmpty() ? null : version));
         }
         return result;
+    }
+
+    /** Resolves simple Groovy/Kotlin string variables in a dependency coordinate. */
+    public String resolveStaticStringValue(String expression, String gradleContent) {
+        if (expression == null || gradleContent == null) return expression;
+        return resolveStaticString(expression, collectStaticStringVariables(stripComments(gradleContent)));
+    }
+
+    private String resolveStaticString(String expression, Map<String, String> variables) {
+        if (expression == null || expression.isEmpty()) return expression;
+        String value = expression;
+        for (int pass = 0; pass < 8; pass++) {
+            Matcher matcher = P_VARIABLE_REFERENCE.matcher(value);
+            if (!matcher.find()) return value;
+            StringBuffer output = new StringBuffer();
+            do {
+                String name = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+                String replacement = variables.get(name);
+                if (replacement == null && name.contains(".")) {
+                    replacement = variables.get(name.substring(name.lastIndexOf('.') + 1));
+                }
+                if (replacement == null) return value;
+                matcher.appendReplacement(output, Matcher.quoteReplacement(replacement));
+            } while (matcher.find());
+            matcher.appendTail(output);
+            value = output.toString();
+        }
+        return value;
+    }
+
+    private Map<String, String> collectStaticStringVariables(String source) {
+        Map<String, String> variables = new HashMap<>();
+        Pattern declaration = Pattern.compile("(?m)^\\s*(?:def|val|var|String)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(?::\\s*[A-Za-z_][A-Za-z0-9_<>?.]*\\s*)?=\\s*['\"]([^'\"]*)['\"]");
+        Matcher declared = declaration.matcher(source);
+        while (declared.find()) variables.put(declared.group(1), declared.group(2));
+
+        Pattern qualified = Pattern.compile("(?m)^\\s*(?:rootProject\\.)?ext\\.([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*['\"]([^'\"]*)['\"]");
+        Matcher ext = qualified.matcher(source);
+        while (ext.find()) {
+            String name = ext.group(1);
+            String value = ext.group(2);
+            variables.put(name, value);
+            variables.put("ext." + name, value);
+            variables.put("rootProject.ext." + name, value);
+            variables.put("project.ext." + name, value);
+        }
+
+        String extBlock = extractNamedBlock(source, "ext");
+        if (extBlock != null) {
+            Pattern property = Pattern.compile("(?m)^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*['\"]([^'\"]*)['\"]");
+            Matcher properties = property.matcher(extBlock);
+            while (properties.find()) {
+                String name = properties.group(1);
+                String value = properties.group(2);
+                variables.put(name, value);
+                variables.put("ext." + name, value);
+                variables.put("rootProject.ext." + name, value);
+                variables.put("project.ext." + name, value);
+            }
+        }
+        return variables;
+    }
+
+    private static boolean isGradleFeatureEnabled(String block, String feature, boolean fallback) {
+        Matcher matcher = Pattern.compile("(?m)\\b" + Pattern.quote(feature)
+                + "\\s*=?\\s*(true|false)\\b").matcher(block);
+        return matcher.find() ? Boolean.parseBoolean(matcher.group(1)) : fallback;
+    }
+
+    /** Resolves a literal or a simple static variable expression without running Gradle code. */
+    private Integer extractVersionCode(String content) {
+        String source = stripComments(content);
+        String defaultConfig = extractNamedBlock(source, "defaultConfig");
+        String target = defaultConfig == null ? source : defaultConfig;
+        Matcher matcher = P_VER_CODE.matcher(target);
+        if (!matcher.find()) return null;
+        String expression = matcher.group(1).trim();
+        Map<String, String> variables = collectStaticIntegerVariables(source);
+        Long value = evaluateIntegerExpression(expression, variables, new HashSet<>(), 0);
+        if (value == null || value < 1 || value > Integer.MAX_VALUE) return null;
+        return value.intValue();
+    }
+
+    private Map<String, String> collectStaticIntegerVariables(String source) {
+        Map<String, String> variables = new HashMap<>();
+        Pattern declaration = Pattern.compile("(?m)^\\s*(?:def|val|var|int|Integer|long|Long)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(?::\\s*[A-Za-z_][A-Za-z0-9_<>?.]*\\s*)?=\\s*([^\\r\\n;]+)");
+        Matcher declared = declaration.matcher(source);
+        while (declared.find()) {
+            String name = declared.group(1);
+            // A typed top-level `def versionCode = ...` / `val versionCode = ...`
+            // is a legitimate variable used by defaultConfig { versionCode ... }.
+            // Do not confuse it with the untyped versionCode DSL property: the
+            // declaration pattern above only matches an explicit variable declaration.
+            variables.put(name, declared.group(2).trim());
+        }
+
+        Pattern qualified = Pattern.compile("(?m)^\\s*((?:rootProject\\.)?ext\\.([A-Za-z_][A-Za-z0-9_]*))\\s*=\\s*([^\\r\\n;]+)");
+        Matcher ext = qualified.matcher(source);
+        while (ext.find()) {
+            String name = ext.group(2);
+            String expression = ext.group(3).trim();
+            variables.put(name, expression);
+            variables.put("ext." + name, expression);
+            variables.put("rootProject.ext." + name, expression);
+            variables.put("project.ext." + name, expression);
+        }
+
+        String extBlock = extractNamedBlock(source, "ext");
+        if (extBlock != null) {
+            Pattern property = Pattern.compile("(?m)^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*([^\\r\\n;{}]+)");
+            Matcher properties = property.matcher(extBlock);
+            while (properties.find()) {
+                String name = properties.group(1);
+                String expression = properties.group(2).trim();
+                variables.put(name, expression);
+                variables.put("ext." + name, expression);
+                variables.put("rootProject.ext." + name, expression);
+                variables.put("project.ext." + name, expression);
+            }
+        }
+        return variables;
+    }
+
+    private Long evaluateIntegerExpression(String expression, Map<String, String> variables,
+                                           Set<String> resolving, int depth) {
+        if (expression == null || expression.trim().isEmpty() || depth > 16) return null;
+        try {
+            StaticIntegerExpression parser = new StaticIntegerExpression(expression, variables, resolving, depth);
+            return parser.parse();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /** Removes Gradle line/block comments while retaining quoted strings. */
+    private static String stripComments(String source) {
+        if (source == null || source.isEmpty()) return "";
+        StringBuilder out = new StringBuilder(source.length());
+        boolean single = false, doub = false, escaped = false, lineComment = false, blockComment = false;
+        for (int i = 0; i < source.length(); i++) {
+            char ch = source.charAt(i);
+            char next = i + 1 < source.length() ? source.charAt(i + 1) : '\0';
+            if (lineComment) {
+                if (ch == '\n') { lineComment = false; out.append(ch); }
+                else out.append(' ');
+                continue;
+            }
+            if (blockComment) {
+                if (ch == '*' && next == '/') { out.append("  "); i++; blockComment = false; }
+                else out.append(ch == '\n' ? '\n' : ' ');
+                continue;
+            }
+            if (!single && !doub && ch == '/' && next == '/') { out.append("  "); i++; lineComment = true; continue; }
+            if (!single && !doub && ch == '/' && next == '*') { out.append("  "); i++; blockComment = true; continue; }
+            out.append(ch);
+            if (escaped) { escaped = false; continue; }
+            if ((single || doub) && ch == '\\') { escaped = true; continue; }
+            if (!doub && ch == '\'') single = !single;
+            else if (!single && ch == '"') doub = !doub;
+        }
+        return out.toString();
+    }
+
+    private final class StaticIntegerExpression {
+        private final String expression;
+        private final Map<String, String> variables;
+        private final Set<String> resolving;
+        private final int depth;
+        private int index;
+
+        StaticIntegerExpression(String expression, Map<String, String> variables, Set<String> resolving, int depth) {
+            this.expression = expression;
+            this.variables = variables;
+            this.resolving = resolving;
+            this.depth = depth;
+        }
+
+        Long parse() {
+            long value = parseAdditive();
+            skipSpaces();
+            if (index != expression.length()) throw new IllegalArgumentException("Unexpected token");
+            return value;
+        }
+
+        private long parseAdditive() {
+            long value = parseMultiplicative();
+            while (true) {
+                skipSpaces();
+                if (take('+')) value = Math.addExact(value, parseMultiplicative());
+                else if (take('-')) value = Math.subtractExact(value, parseMultiplicative());
+                else return value;
+            }
+        }
+
+        private long parseMultiplicative() {
+            long value = parseUnary();
+            while (true) {
+                skipSpaces();
+                if (take('*')) value = Math.multiplyExact(value, parseUnary());
+                else if (take('/')) {
+                    long divisor = parseUnary();
+                    if (divisor == 0) throw new ArithmeticException("Division by zero");
+                    value /= divisor;
+                } else if (take('%')) {
+                    long divisor = parseUnary();
+                    if (divisor == 0) throw new ArithmeticException("Division by zero");
+                    value %= divisor;
+                } else return value;
+            }
+        }
+
+        private long parseUnary() {
+            skipSpaces();
+            if (take('+')) return parseUnary();
+            if (take('-')) return Math.negateExact(parseUnary());
+            return parsePrimary();
+        }
+
+        private long parsePrimary() {
+            skipSpaces();
+            if (take('(')) {
+                long value = parseAdditive();
+                skipSpaces();
+                if (!take(')')) throw new IllegalArgumentException("Missing closing parenthesis");
+                return value;
+            }
+            if (index < expression.length() && Character.isDigit(expression.charAt(index))) return parseNumber();
+            String name = parseIdentifier();
+            if (name.isEmpty()) throw new IllegalArgumentException("Expected number or variable");
+            String variableExpression = variables.get(name);
+            if (variableExpression == null) {
+                int dot = name.lastIndexOf('.');
+                if (dot >= 0) variableExpression = variables.get(name.substring(dot + 1));
+            }
+            if (variableExpression == null || !resolving.add(name)) throw new IllegalArgumentException("Unresolved variable");
+            try {
+                Long resolved = evaluateIntegerExpression(variableExpression, variables, resolving, depth + 1);
+                if (resolved == null) throw new IllegalArgumentException("Unresolved variable expression");
+                return resolved;
+            } finally {
+                resolving.remove(name);
+            }
+        }
+
+        private long parseNumber() {
+            int start = index;
+            while (index < expression.length() && (Character.isLetterOrDigit(expression.charAt(index)) || expression.charAt(index) == '_')) index++;
+            String token = expression.substring(start, index).replace("_", "");
+            if (token.endsWith("L") || token.endsWith("l")) token = token.substring(0, token.length() - 1);
+            if (token.startsWith("0x") || token.startsWith("0X")) return Long.parseLong(token.substring(2), 16);
+            return Long.parseLong(token);
+        }
+
+        private String parseIdentifier() {
+            skipSpaces();
+            int start = index;
+            if (index >= expression.length() || !(Character.isLetter(expression.charAt(index)) || expression.charAt(index) == '_')) return "";
+            index++;
+            while (index < expression.length()) {
+                char ch = expression.charAt(index);
+                if (Character.isLetterOrDigit(ch) || ch == '_' || ch == '.') index++;
+                else break;
+            }
+            return expression.substring(start, index);
+        }
+
+        private void skipSpaces() {
+            while (index < expression.length() && Character.isWhitespace(expression.charAt(index))) index++;
+        }
+
+        private boolean take(char expected) {
+            if (index < expression.length() && expression.charAt(index) == expected) { index++; return true; }
+            return false;
+        }
     }
 
     private static boolean isValidPackageName(String value) {

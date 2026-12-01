@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -22,7 +23,7 @@
             app:errorEnabled="false"
             app:hintEnabled="false">
 
-            <EditText
+            <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/et_custom_color"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -41,8 +42,6 @@
         android:layout_margin="8dp"
         app:cardElevation="2dp"
         app:strokeWidth="0dp"
-        tools:cardBackgroundColor="#4177FF">
-
-    </com.google.android.material.card.MaterialCardView>
+        tools:cardBackgroundColor="#4177FF" />
 
 </LinearLayout>

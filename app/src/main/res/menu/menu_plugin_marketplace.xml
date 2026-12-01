@@ -5,9 +5,5 @@
         android:id="@+id/action_marketplace_refresh"
         android:title="Refresh catalog"
         android:icon="@drawable/ic_mtrl_refresh"
-        app:showAsAction="ifRoom" />
-    <item
-        android:id="@+id/action_marketplace_source"
-        android:title="Catalog source"
-        app:showAsAction="never" />
+        app:showAsAction="always" />
 </menu>

@@ -10,16 +10,22 @@ import android.content.SharedPreferences;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.service.notification.StatusBarNotification;
 import android.util.Log;
 import android.util.Pair;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -27,6 +33,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.FrameLayout;
 import android.widget.PopupMenu;
+import android.widget.PopupWindow;
+import android.widget.CheckBox;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -49,6 +57,8 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager.widget.ViewPager;
 
+import a.a.a.wB;
+
 import com.besome.sketch.adapters.JavaFileAdapter;
 import com.besome.sketch.beans.ProjectFileBean;
 import com.besome.sketch.common.SrcViewerActivity;
@@ -58,32 +68,44 @@ import com.besome.sketch.editor.manage.font.ManageFontActivity;
 import com.besome.sketch.editor.manage.image.ManageImageActivity;
 import com.besome.sketch.editor.manage.library.ManageLibraryActivity;
 import com.besome.sketch.editor.manage.sound.ManageSoundActivity;
+import com.besome.sketch.editor.LogicEditorActivity;
 import com.besome.sketch.editor.manage.view.ManageViewActivity;
+import com.besome.sketch.editor.manage.lottie.LottieManagerActivity;
+import com.besome.sketch.editor.view.ViewProperty;
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
 import com.besome.sketch.lib.ui.CustomViewPager;
 import com.besome.sketch.tools.CompileLogActivity;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.slider.Slider;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.TextInputLayout;
 import com.google.android.material.textfield.TextInputEditText;
-import com.google.android.material.tabs.TabLayout;
 import com.google.firebase.crashlytics.FirebaseCrashlytics;
 import com.topjohnwu.superuser.Shell;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
 import org.eclipse.jgit.api.Git;
+import org.spongycastle.jce.provider.BouncyCastleProvider;
 
 import java.io.File;
+import java.io.IOException;
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.security.Security;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import a.a.a.DB;
 import a.a.a.GB;
@@ -94,6 +116,7 @@ import a.a.a.bC;
 import a.a.a.br;
 import a.a.a.cC;
 import a.a.a.eC;
+import a.a.a.hC;
 import a.a.a.jC;
 import a.a.a.kC;
 import a.a.a.lC;
@@ -103,18 +126,34 @@ import a.a.a.rs;
 import a.a.a.wq;
 import a.a.a.yB;
 import a.a.a.yq;
+import kellinwood.security.zipsigner.ZipSigner;
+import kellinwood.security.zipsigner.optional.CustomKeySigner;
+import mod.hey.studios.build.BuildSettings;
+import mod.jbk.export.GetKeyStoreCredentialsDialog;
+import mod.jbk.export.KeystoreRepository;
+import mod.jbk.export.ProjectSigningCredentialsStore;
 import a.a.a.zy;
 import dev.chrisbanes.insetter.Insetter;
+import mod.hey.studios.shizuku.ShizukuActions;
 import mod.agus.jcoderz.editor.manage.permission.ManagePermissionActivity;
 import mod.agus.jcoderz.editor.manage.resource.ManageResourceActivity;
 import mod.bobur.FloatingProgressWindow;
+import mod.hilal.saif.activities.tools.ConfigActivity;
 import mod.hey.studios.activity.managers.assets.ManageAssetsActivity;
 import mod.hey.studios.activity.managers.cpp.ManageCppActivity;
 import mod.hey.studios.activity.managers.java.ManageJavaActivity;
 import mod.hey.studios.code.SrcCodeEditor;
+import mod.sketchlibx.settings.AdvancedSettingsBottomSheet;
+import mod.sketchlibx.project.history.LocalHistoryActivity;
+import mod.sketchlibx.project.history.TimeMachineManager;
+import mod.sketchlibx.project.git.GitClientBottomSheet;
 import mod.hey.studios.project.ProjectSettings;
+import neo.sketchware.buildtools.BuildToolsActivity;
+import neo.sketchware.buildtools.RemoteAdbManager;
 import mod.sketchlibx.importer.GradleParser;
 import mod.sketchlibx.importer.ParsedGradle;
+import pro.sketchware.activities.main.fragments.ai.AiToolsBottomSheetDialogFragment;
+import pro.sketchware.build.BuildHistoryStore;
 import mod.hey.studios.compiler.kotlin.KotlinCompilerBridge;
 import mod.hey.studios.project.custom_blocks.CustomBlocksDialog;
 import mod.hey.studios.project.proguard.ManageProguardActivity;
@@ -124,7 +163,7 @@ import mod.hey.studios.project.stringfog.StringfogHandler;
 import mod.hey.studios.util.Helper;
 import mod.hey.studios.util.SystemLogPrinter;
 import mod.hilal.saif.activities.android_manifest.AndroidManifestInjection;
-import mod.hilal.saif.activities.tools.ConfigActivity;
+import mod.hilal.saif.activities.tools.BlocksManager;
 import mod.jbk.build.BuildProgressReceiver;
 import mod.jbk.build.BuiltInLibraries;
 import mod.jbk.diagnostic.CompileErrorSaver;
@@ -132,13 +171,17 @@ import mod.jbk.diagnostic.MissingFileException;
 import mod.jbk.util.LogUtil;
 import mod.khaled.logcat.LogReaderActivity;
 import mod.sketchlibx.search.GlobalSearchDialog;
+import mod.sketchlibx.search.SearchResult;
 import mod.sketchlibx.project.git.GitWorkspace;
 import mod.sketchlibx.terminal.TerminalBuildBridge;
 import mod.sketchlibx.terminal.TerminalFragment;
 import mod.sketchlibx.terminal.TerminalSessionManager;
-import mod.hilal.saif.activities.tools.ConfigActivity;
+import neo.sketchware.plugin.PluginManager;
 import neo.sketchware.plugin.ui.PluginsTabFragment;
 import pro.sketchware.R;
+import pro.sketchware.databinding.DesignBinding;
+import neo.sketchware.buildtools.AndroidSdkPlatformManager;
+import pro.sketchware.diagnostics.CrashlyticsReporter;
 import pro.sketchware.activities.appcompat.ManageAppCompatActivity;
 import pro.sketchware.activities.editor.command.ManageXMLCommandActivity;
 import pro.sketchware.activities.editor.view.CodeViewerActivity;
@@ -154,7 +197,7 @@ import pro.sketchware.utility.apk.ApkSignatures;
 
 public class DesignActivity extends BaseAppCompatActivity implements View.OnClickListener {
     public static String sc_id;
-    
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final FirebaseCrashlytics crashlytics = FirebaseCrashlytics.getInstance();
     private final OnBackPressedCallback designBackCallback = new OnBackPressedCallback(true) {
@@ -163,7 +206,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             handleDesignBack();
         }
     };
-    
+
     public final ActivityResultLauncher<Intent> changeOpenFile = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == Activity.RESULT_OK) {
             assert result.getData() != null;
@@ -171,7 +214,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             refresh();
         }
     });
-    
+
+    private DesignBinding binding;
     private ImageView xmlLayoutOrientation;
     private boolean B;
     private int currentTabNumber;
@@ -182,8 +226,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     private DB r;
     private DB t;
     private Menu bottomMenu;
-    private final androidx.activity.result.ActivityResultLauncher<Intent> versionHistoryLauncher =
-            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), result -> {
+    private final ActivityResultLauncher<Intent> versionHistoryLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (result.getResultCode() == RESULT_OK) {
                     String restoredScId = DesignActivity.sc_id;
                     finish();
@@ -196,6 +240,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     private MaterialButton btnRun;
     private MaterialButton btnOptions;
     private MaterialButton btnDevicePreview;
+    private TextView textZoomPercent;
+    private PopupWindow previewZoomPopup;
+    private boolean previewZoomLocked;
+    private View btnAiTools;
+    private View aiPreviewTools;
     private View designAppBar;
     private View designBottomBar;
     private boolean previewFullscreen;
@@ -206,7 +255,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     private String currentJavaFileName;
     private ViewEditorFragment viewTabAdapter;
     private FloatingProgressWindow fProgress;
-    
+
     private final ActivityResultLauncher<Intent> openCollectionManager = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == RESULT_OK) {
             if (viewTabAdapter != null) {
@@ -214,7 +263,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             }
         }
     });
-    
+
     private final ActivityResultLauncher<Intent> openResourcesManager = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == RESULT_OK) {
             if (viewTabAdapter != null && viewPager.getCurrentItem() == 0) {
@@ -223,7 +272,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             }
         }
     });
-    
+
     private final ActivityResultLauncher<Intent> openViewCodeEditor = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == RESULT_OK) {
             if (viewTabAdapter != null) {
@@ -232,19 +281,19 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             refresh();
         }
     });
-    
+
     private rs eventTabAdapter;
     private br componentTabAdapter;
     private PluginsTabFragment pluginsTabAdapter;
     private boolean pluginsTabEnabled;
     private Toolbar toolbar;
-    
+
     private final ActivityResultLauncher<Intent> openImageManager = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == RESULT_OK) {
             refresh();
         }
     });
-    
+
     private final ActivityResultLauncher<Intent> openLibraryManager = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == RESULT_OK) {
             refresh();
@@ -253,13 +302,13 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             }
         }
     });
-    
+
     private final ActivityResultLauncher<Intent> openViewManager = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getResultCode() == RESULT_OK) {
             refresh();
         }
     });
-    
+
     private BuildTask currentBuildTask;
     private static volatile BuildTask activeBuildTask;
     private final BroadcastReceiver buildCancelReceiver = new BroadcastReceiver() {
@@ -299,7 +348,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         if (projectMetadata != null) {
             projectMetadata.put("sketchware_ver", GB.d(getApplicationContext()));
             lC.b(sc_id, projectMetadata);
-            
+
             String projectFilePath = wq.e() + File.separator + sc_id + File.separator + "project";
             File projectFileActual = new File(projectFilePath);
             if (projectFileActual.exists()) {
@@ -313,11 +362,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         if (active != null && active.running) return;
 
         r.a("P1I10", Boolean.FALSE);
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            android.app.NotificationManager manager =
-                    (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationManager manager =
+                    (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (manager != null) {
-                for (android.service.notification.StatusBarNotification notification : manager.getActiveNotifications()) {
+                for (StatusBarNotification notification : manager.getActiveNotifications()) {
                     if (BuildTask.CHANNEL_ID.equals(notification.getNotification().getChannelId())) {
                         manager.cancel(notification.getId());
                     }
@@ -484,7 +533,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                                     if (launcher != null) startActivity(launcher);
                                     else SketchwareUtil.toastError("Couldn't launch project: no launcher activity was found.");
                                 }
-                            } else if (shizukuInstallEnabled && mod.hey.studios.shizuku.ShizukuActions.hasPermission()) {
+                            } else if (shizukuInstallEnabled && ShizukuActions.hasPermission()) {
                                 LogUtil.w("DesignActivity", "Root install failed; trying Shizuku. stdout: " + stdout + ", stderr: " + stderr);
                                 installUsingShizuku();
                             } else {
@@ -510,8 +559,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     private void installUsingShizuku() {
         File apk = new File(q.finalToInstallApkPath);
         boolean launchAfterInstall = ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_SHIZUKU_AUTO_OPEN);
-        mod.hey.studios.shizuku.ShizukuActions.installApkAndMaybeLaunch(
+        k();
+        ShizukuActions.installApkAndMaybeLaunch(
                 this, apk, q.packageName, launchAfterInstall, (success, message) -> {
+                    h();
                     if (isFinishing() || isDestroyed()) return;
                     if (success) {
                         SketchwareUtil.toast("Shizuku: " + message);
@@ -551,7 +602,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             setPreviewFullscreen(false);
             return;
         }
-        if (drawer != null && drawer.isDrawerOpen(GravityCompat.END)) {
+        if (drawer != null && drawer.isDrawerVisible(GravityCompat.END)) {
             drawer.closeDrawer(GravityCompat.END);
             return;
         }
@@ -712,10 +763,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     public void onCreate(Bundle savedInstanceState) {
         enableEdgeToEdgeNoContrast();
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.design);
+        binding = DesignBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
         getOnBackPressedDispatcher().addCallback(this, designBackCallback);
-        designAppBar = findViewById(R.id.design_appbar);
-        designBottomBar = findViewById(R.id.bottom_bar);
+        designAppBar = binding.designAppbar;
+        designBottomBar = binding.bottomBar;
         if (!isStoragePermissionGranted()) {
             finish();
         }
@@ -725,32 +777,49 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         } else {
             sc_id = savedInstanceState.getString("sc_id");
         }
+        previewZoomLocked = getSharedPreferences("design_preview", MODE_PRIVATE)
+                .getBoolean("zoom_locked_" + sc_id, false);
 
         r = new DB(getApplicationContext(), "P1");
         t = new DB(getApplicationContext(), "P12");
         recoverInterruptedBuildState();
-        
+
         TerminalSessionManager.releaseAllExcept(this, sc_id);
         TerminalBuildBridge.register(sc_id, terminalBuildHost);
 
-        toolbar = findViewById(R.id.toolbar);
+        toolbar = binding.toolbar;
         toolbar.setSubtitle(sc_id);
         setSupportActionBar(toolbar);
         toolbar.setNavigationOnClickListener(v -> onBackPressed());
 
-        drawer = findViewById(R.id.drawer_layout);
-        drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
+        drawer = binding.drawerLayout;
+        drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED);
 
-        Insetter.builder().margin(WindowInsetsCompat.Type.navigationBars()).applyToView(findViewById(R.id.container));
+        Insetter.builder().margin(WindowInsetsCompat.Type.navigationBars()).applyToView(binding.container);
 
-        coordinatorLayout = findViewById(R.id.layout_coordinator);
-        fileName = findViewById(R.id.file_name);
+        coordinatorLayout = binding.layoutCoordinator;
+        fileName = binding.fileName;
 
-        findViewById(R.id.file_name_container).setOnClickListener(this);
-        btnDevicePreview = findViewById(R.id.btn_device_preview);
+        binding.fileNameContainer.setOnClickListener(this);
+        btnDevicePreview = binding.btnDevicePreview;
         btnDevicePreview.setOnClickListener(v -> showDevicePreviewSheet());
+        aiPreviewTools = binding.layoutAiPreviewTools;
+        textZoomPercent = binding.textZoomPercent;
+        binding.btnZoomOut.setOnClickListener(v -> stepPreviewZoom(-0.1f));
+        binding.btnZoomIn.setOnClickListener(v -> stepPreviewZoom(0.1f));
+        textZoomPercent.setOnClickListener(v -> {
+            if (currentTabNumber != 0 || viewTabAdapter == null || previewZoomLocked) return;
+            viewTabAdapter.setPreviewZoomPercent(100);
+            textZoomPercent.setText("100%");
+        });
+        textZoomPercent.setOnLongClickListener(v -> {
+            showPreviewZoomPopup(v);
+            return true;
+        });
+        btnAiTools = binding.btnAiTools;
+        btnAiTools.setOnClickListener(v -> showAiToolsSheet());
 
-        btnRun = findViewById(R.id.btn_run);
+        btnRun = binding.btnRun;
         btnRun.setOnClickListener(v -> {
             if (currentBuildTask != null && currentBuildTask.running) {
                 if (!currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
@@ -765,13 +834,21 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             currentBuildTask = buildTask;
             buildTask.execute();
         });
+        if (savedInstanceState == null && getIntent().getBooleanExtra("auto_build", false)) {
+            getIntent().removeExtra("auto_build");
+            btnRun.post(() -> {
+                if (!isFinishing() && btnRun != null && btnRun.isAttachedToWindow()) {
+                    btnRun.performClick();
+                }
+            });
+        }
 
-        btnOptions = findViewById(R.id.btn_options);
+        btnOptions = binding.btnOptions;
         btnOptions.setOnClickListener(v -> bottomPopupMenu.show());
 
         bottomPopupMenu = new PopupMenu(this, btnOptions);
         bottomMenu = bottomPopupMenu.getMenu();
-        
+
         bottomMenu.add(Menu.NONE, 1, Menu.NONE, "Build Settings").setOnMenuItemClickListener(item -> {
             BuildSettingsBottomSheet sheet = BuildSettingsBottomSheet.newInstance(sc_id);
             sheet.show(getSupportFragmentManager(), BuildSettingsBottomSheet.TAG);
@@ -779,7 +856,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         });
 
         bottomMenu.add(Menu.NONE, 99, Menu.NONE, "Advanced Settings").setOnMenuItemClickListener(item -> {
-            mod.sketchlibx.settings.AdvancedSettingsBottomSheet advSheet = new mod.sketchlibx.settings.AdvancedSettingsBottomSheet(sc_id, currentJavaFileName, this);
+            AdvancedSettingsBottomSheet advSheet = new AdvancedSettingsBottomSheet(sc_id, currentJavaFileName, this);
             advSheet.show(getSupportFragmentManager(), "AdvancedSettings");
             return true;
         });
@@ -802,7 +879,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             showCurrentActivitySrcCode();
             return true;
         });
-        
+
         bottomMenu.add(Menu.NONE, 9, Menu.NONE, "Edit Custom Java")
             .setVisible(false)
             .setOnMenuItemClickListener(item -> {
@@ -827,44 +904,57 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             toViewCodeEditor();
             return true;
         });
-        
+
+
+
         boolean isVersionHistoryEnabled = new ProjectSettings(sc_id).getValue("enable_version_history", "false").equals("true");
         bottomMenu.add(Menu.NONE, 8, Menu.NONE, "Version History")
             .setVisible(isVersionHistoryEnabled)
             .setOnMenuItemClickListener(item -> {
-                Intent intent = new Intent(DesignActivity.this, mod.sketchlibx.project.history.LocalHistoryActivity.class);
+                Intent intent = new Intent(DesignActivity.this, LocalHistoryActivity.class);
         intent.putExtra("sc_id", sc_id);
         versionHistoryLauncher.launch(intent);
         return true;
         });
-        
+
         bottomMenu.add(Menu.NONE, 10, Menu.NONE, "Git Client").setOnMenuItemClickListener(item -> {
             checkAndInitGit();
             return true;
         });
-        
+
+        try {
+            Field popupField = PopupMenu.class.getDeclaredField("mPopup");
+            popupField.setAccessible(true);
+            Object helper = popupField.get(bottomPopupMenu);
+            if (helper != null) {
+                Method forceIcons = helper.getClass().getDeclaredMethod("setForceShowIcon", boolean.class);
+                forceIcons.setAccessible(true);
+                forceIcons.invoke(helper, true);
+            }
+        } catch (Exception ignored) { }
         bottomPopupMenu.setOnDismissListener(menu -> btnOptions.setChecked(false));
 
-        xmlLayoutOrientation = findViewById(R.id.img_orientation);
-        viewPager = findViewById(R.id.viewpager);
+        xmlLayoutOrientation = binding.imgOrientation;
+        viewPager = binding.viewpager;
         viewPager.setAdapter(new ViewPagerAdapter(getSupportFragmentManager()));
         viewPager.setOffscreenPageLimit(3);
         viewPager.addOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
             @Override
-            public void onPageSelected(int position) {  
+            public void onPageSelected(int position) {
                 if (currentTabNumber == 1) {
                     if (eventTabAdapter != null) eventTabAdapter.c();
                 } else if (currentTabNumber == 2 && componentTabAdapter != null) {
                     componentTabAdapter.unselectAll();
                 }
-                
+
                 updateSourceMenuVisibility(position);
-                if (btnDevicePreview != null) {
-                    btnDevicePreview.setVisibility(position == 0 ? View.VISIBLE : View.GONE);
+                if (aiPreviewTools != null) {
+                    aiPreviewTools.setVisibility(position == 0 ? View.VISIBLE : View.GONE);
                 }
 
                 if (position == 0) {
                     if (viewTabAdapter != null) {
+                        textZoomPercent.setText(viewTabAdapter.getPreviewZoomPercent() + "%");
                         viewTabAdapter.showHidePropertyView(true);
                         xmlLayoutOrientation.setImageResource(R.drawable.ic_mtrl_screen);
                     }
@@ -880,9 +970,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             }
         });
         updateSourceMenuVisibility(viewPager.getCurrentItem());
-        btnDevicePreview.setVisibility(viewPager.getCurrentItem() == 0 ? View.VISIBLE : View.GONE);
+        aiPreviewTools.setVisibility(viewPager.getCurrentItem() == 0 ? View.VISIBLE : View.GONE);
         viewPager.getAdapter().notifyDataSetChanged();
-        ((TabLayout) findViewById(R.id.tab_layout)).setupWithViewPager(viewPager);
+        binding.tabLayout.setupWithViewPager(viewPager);
 
         IntentFilter filter = new IntentFilter(BuildTask.ACTION_CANCEL_BUILD);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -891,14 +981,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             registerReceiver(buildCancelReceiver, filter);
         }
 
-        if (!Settings.canDrawOverlays(this)) {
-            Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
-            startActivity(i);
-            SketchwareUtil.toast("Please allow overlay permission");
-        }
         fProgress = new FloatingProgressWindow();
     }
-    
+
 private void checkAndInitGit() {
         String gitWorkspacePath = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + sc_id + "/git_workspace";
         File gitWorkspace = new File(gitWorkspacePath);
@@ -926,7 +1011,7 @@ private void checkAndInitGit() {
     }
 
     private void openGitClient() {
-        mod.sketchlibx.project.git.GitClientBottomSheet sheet = new mod.sketchlibx.project.git.GitClientBottomSheet(sc_id);
+        GitClientBottomSheet sheet = new GitClientBottomSheet(sc_id);
         sheet.show(getSupportFragmentManager(), "GitClient");
     }
 
@@ -946,7 +1031,7 @@ private void checkAndInitGit() {
         }
     }
 
-    
+
     private void updateSourceMenuVisibility(int position) {
         if (bottomMenu == null) return;
         boolean customJavaEnabled = new ProjectSettings(sc_id)
@@ -954,7 +1039,7 @@ private void checkAndInitGit() {
                 .equals("true");
         boolean codeTab = position != 0;
         bottomMenu.findItem(7).setVisible(position == 0);
-        bottomMenu.findItem(5).setVisible(codeTab && !customJavaEnabled);
+        bottomMenu.findItem(5).setVisible(position == 0 || (codeTab && !customJavaEnabled));
         bottomMenu.findItem(9).setVisible(codeTab && customJavaEnabled);
     }
 
@@ -970,14 +1055,17 @@ private void checkAndInitGit() {
         super.onDestroy();
         if (isFinishing()) TerminalSessionManager.releaseProject(this, sc_id);
         unregisterReceiver(buildCancelReceiver);
-        fProgress.exit();
+        if (fProgress != null) fProgress.exit();
     }
 
     @Override
-    protected void onUserLeaveHint() {
+    public void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished) {
-           fProgress.start(this);
+        if (ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_FLOATING_PROGRESS_WINDOW)
+                && Settings.canDrawOverlays(this)
+                && currentBuildTask != null && !currentBuildTask.canceled && !currentBuildTask.isBuildFinished
+                && fProgress != null) {
+            fProgress.start(getApplicationContext());
         }
     }
 
@@ -1002,7 +1090,7 @@ private void checkAndInitGit() {
         }
         return super.onOptionsItemSelected(item);
     }
-    
+
     private void handleSearchIconClick() {
         if (currentTabNumber == 1) {
             showEventSearchPopup();
@@ -1169,7 +1257,7 @@ private void checkAndInitGit() {
         if (projectFile == null) return;
         k();
         new Thread(() -> {
-            var filename = Helper.getText(fileName);
+            var filename = currentTabNumber == 0 ? projectFile.getXmlName() : Helper.getText(fileName);
             var code = new yq(getApplicationContext(), sc_id).getFileSrc(filename, jC.b(sc_id), jC.a(sc_id), jC.c(sc_id));
             runOnUiThread(() -> {
                 if (isFinishing()) return;
@@ -1184,22 +1272,247 @@ private void checkAndInitGit() {
         }).start();
     }
 
+    private void stepPreviewZoom(float delta) {
+        if (currentTabNumber != 0 || viewTabAdapter == null || previewZoomLocked) return;
+        textZoomPercent.setText(viewTabAdapter.stepPreviewZoom(delta) + "%");
+    }
+
+    private int previewZoomDp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable previewZoomRowBackground(boolean selected) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(ThemeUtils.getColor(this,
+                selected ? R.attr.colorPrimaryContainer : R.attr.colorSurfaceContainerHigh));
+        drawable.setCornerRadius(previewZoomDp(14));
+        return drawable;
+    }
+
+    private void showPreviewZoomPopup(View anchor) {
+        if (currentTabNumber != 0 || viewTabAdapter == null) return;
+        if (previewZoomPopup != null && previewZoomPopup.isShowing()) previewZoomPopup.dismiss();
+
+        int currentPercent = Math.max(25, Math.min(200, viewTabAdapter.getPreviewZoomPercent()));
+        MaterialCardView card = new MaterialCardView(this);
+        card.setCardBackgroundColor(ThemeUtils.getColor(this, R.attr.colorSurfaceContainer));
+        card.setStrokeColor(ThemeUtils.getColor(this, R.attr.colorOutlineVariant));
+        card.setStrokeWidth(previewZoomDp(1));
+        card.setRadius(previewZoomDp(24));
+        card.setCardElevation(previewZoomDp(8));
+        card.setUseCompatPadding(false);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(previewZoomDp(12), previewZoomDp(10), previewZoomDp(12), previewZoomDp(10));
+        card.addView(content, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout heading = new LinearLayout(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("Preview zoom");
+        title.setTextSize(15f);
+        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        title.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnSurface));
+        heading.addView(title, new LinearLayout.LayoutParams(0, previewZoomDp(30), 1f));
+        TextView currentValue = new TextView(this);
+        currentValue.setText(currentPercent + "%");
+        currentValue.setTextSize(14f);
+        currentValue.setTypeface(currentValue.getTypeface(), Typeface.BOLD);
+        currentValue.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        currentValue.setTextColor(ThemeUtils.getColor(this, R.attr.colorPrimary));
+        heading.addView(currentValue, new LinearLayout.LayoutParams(previewZoomDp(58), previewZoomDp(30)));
+        content.addView(heading);
+
+        final int[] presetValues = {68, 94, 100};
+        final String[] presetNames = {"Fit screen", "Fit width", "Actual size"};
+        final LinearLayout[] presetRows = new LinearLayout[presetValues.length];
+        final TextView[] presetLabels = new TextView[presetValues.length];
+        final TextView[] presetPercents = new TextView[presetValues.length];
+        final Slider zoomSlider = new Slider(this);
+        for (int i = 0; i < presetValues.length; i++) {
+            final int percent = presetValues[i];
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(previewZoomDp(12), 0, previewZoomDp(12), 0);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, previewZoomDp(38));
+            rowParams.topMargin = previewZoomDp(4);
+            content.addView(row, rowParams);
+            TextView label = new TextView(this);
+            label.setText(presetNames[i]);
+            label.setTextSize(13f);
+            row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            TextView percentText = new TextView(this);
+            percentText.setText(percent + "%");
+            percentText.setTextSize(13f);
+            percentText.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+            row.addView(percentText, new LinearLayout.LayoutParams(previewZoomDp(54), ViewGroup.LayoutParams.MATCH_PARENT));
+            presetRows[i] = row;
+            presetLabels[i] = label;
+            presetPercents[i] = percentText;
+            row.setOnClickListener(v -> {
+                if (previewZoomLocked) return;
+                viewTabAdapter.setPreviewZoomPercent(percent);
+                textZoomPercent.setText(percent + "%");
+                currentValue.setText(percent + "%");
+                zoomSlider.setValue(percent);
+                updatePreviewZoomPresetStyles(presetValues, presetRows, presetLabels, presetPercents, percent);
+            });
+        }
+
+        TextView sliderLabel = new TextView(this);
+        sliderLabel.setText("Custom zoom");
+        sliderLabel.setTextSize(13f);
+        sliderLabel.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnSurfaceVariant));
+        LinearLayout.LayoutParams sliderLabelParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sliderLabelParams.topMargin = previewZoomDp(9);
+        content.addView(sliderLabel, sliderLabelParams);
+
+        zoomSlider.setValueFrom(25f);
+        zoomSlider.setValueTo(200f);
+        zoomSlider.setStepSize(1f);
+        zoomSlider.setValue(currentPercent);
+        LinearLayout.LayoutParams sliderParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, previewZoomDp(34));
+        content.addView(zoomSlider, sliderParams);
+
+        CheckBox lockZoom = new CheckBox(this);
+        lockZoom.setText("Lock zoom level");
+        lockZoom.setTextSize(13f);
+        lockZoom.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnSurface));
+        lockZoom.setChecked(previewZoomLocked);
+        LinearLayout.LayoutParams lockParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, previewZoomDp(36));
+        lockParams.topMargin = previewZoomDp(2);
+        content.addView(lockZoom, lockParams);
+
+        MaterialButton fullscreenButton = new MaterialButton(this);
+        fullscreenButton.setText(previewFullscreen ? "Exit full screen" : "Full screen");
+        fullscreenButton.setTextSize(13f);
+        fullscreenButton.setInsetTop(0);
+        fullscreenButton.setInsetBottom(0);
+        fullscreenButton.setBackgroundTintList(ColorStateList.valueOf(
+                ThemeUtils.getColor(this, R.attr.colorPrimaryContainer)));
+        fullscreenButton.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnPrimaryContainer));
+        LinearLayout.LayoutParams fullscreenParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, previewZoomDp(38));
+        fullscreenParams.topMargin = previewZoomDp(3);
+        content.addView(fullscreenButton, fullscreenParams);
+        fullscreenButton.setOnClickListener(v -> {
+            setPreviewFullscreen(!previewFullscreen);
+            if (previewZoomPopup != null) previewZoomPopup.dismiss();
+        });
+
+        Runnable updateLockState = () -> {
+            boolean enabled = !previewZoomLocked;
+            zoomSlider.setEnabled(enabled);
+            for (LinearLayout row : presetRows) row.setEnabled(enabled);
+            updatePreviewZoomPresetStyles(presetValues, presetRows, presetLabels, presetPercents,
+                    viewTabAdapter.getPreviewZoomPercent());
+        };
+        lockZoom.setOnCheckedChangeListener((button, checked) -> {
+            previewZoomLocked = checked;
+            getSharedPreferences("design_preview", MODE_PRIVATE).edit()
+                    .putBoolean("zoom_locked_" + sc_id, checked).apply();
+            updateLockState.run();
+        });
+        zoomSlider.addOnChangeListener((slider, value, fromUser) -> {
+            int percent = Math.round(value);
+            viewTabAdapter.setPreviewZoomPercent(percent);
+            textZoomPercent.setText(percent + "%");
+            currentValue.setText(percent + "%");
+            updatePreviewZoomPresetStyles(presetValues, presetRows, presetLabels, presetPercents, percent);
+        });
+        updateLockState.run();
+
+        int popupWidth = Math.min(previewZoomDp(320), getResources().getDisplayMetrics().widthPixels - previewZoomDp(32));
+        previewZoomPopup = new PopupWindow(card, popupWidth, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        previewZoomPopup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        previewZoomPopup.setOutsideTouchable(true);
+        previewZoomPopup.setElevation(previewZoomDp(8));
+        previewZoomPopup.setOnDismissListener(() -> previewZoomPopup = null);
+        previewZoomPopup.showAsDropDown(anchor, -previewZoomDp(16), previewZoomDp(4), Gravity.END);
+    }
+
+    private void updatePreviewZoomPresetStyles(int[] values, LinearLayout[] rows, TextView[] labels,
+                                               TextView[] percentages, int currentPercent) {
+        for (int i = 0; i < values.length; i++) {
+            boolean selected = values[i] == currentPercent;
+            rows[i].setBackground(previewZoomRowBackground(selected));
+            int textColor = ThemeUtils.getColor(this,
+                    selected ? R.attr.colorOnPrimaryContainer : R.attr.colorOnSurface);
+            labels[i].setTextColor(textColor);
+            percentages[i].setTextColor(textColor);
+            rows[i].setAlpha(rows[i].isEnabled() ? 1f : 0.55f);
+        }
+    }
+
+    public void closeDesignDrawer() {
+        if (drawer != null && drawer.isDrawerVisible(GravityCompat.END)) {
+            drawer.closeDrawer(GravityCompat.END);
+        }
+    }
+
+    private void showAiToolsSheet() {
+        AiToolsBottomSheetDialogFragment.newInstance()
+                .show(getSupportFragmentManager(), "design_ai_tools");
+    }
+
+    public void refreshProjectAfterAiChange() {
+        if (isFinishing() || isDestroyed() || viewPager == null || sc_id == null) return;
+        String previousXmlName = projectFile == null ? ProjectFileBean.DEFAULT_XML_NAME : projectFile.getXmlName();
+        String previousJavaName = currentJavaFileName;
+        // AI writes directly to the project files. Recreate the editor's managers so adapters,
+        // event lists and component lists no longer point at the pre-update in-memory snapshot.
+        B = false;
+        jC.a();
+        cC.a();
+        bC.a();
+        loadProject(false);
+        ProjectFileBean restoredSelection = jC.b(sc_id).b(previousXmlName);
+        projectFile = restoredSelection == null ? getDefaultProjectFile() : restoredSelection;
+        if (previousJavaName != null && !previousJavaName.trim().isEmpty()
+                && jC.b(sc_id).a(previousJavaName) != null) {
+            currentJavaFileName = previousJavaName;
+        } else {
+            currentJavaFileName = projectFile == null ? ProjectFileBean.DEFAULT_JAVA_NAME : projectFile.getJavaName();
+        }
+        refresh();
+    }
+
+    private String readAiSource(String projectId, String fileName, int maxChars) {
+        if (projectId == null || fileName == null || fileName.trim().isEmpty()) return "";
+        try {
+            String source = new yq(getApplicationContext(), projectId).getFileSrc(fileName, jC.b(projectId), jC.a(projectId), jC.c(projectId));
+            if (source == null) return "";
+            String safe = source.replaceAll("(?i)(api[_-]?key|access[_-]?token|client[_-]?secret|password|secret)([\"']?\\s*[:=]\\s*[\"'])[^\"']*([\"'])", "$1$2[redacted]$3");
+            if (safe.length() > maxChars) safe = safe.substring(0, maxChars) + "\n[Source truncated for AI context]";
+            return safe;
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
     private void toCustomJavaEditor() {
         if (projectFile == null) return;
-        
+
         boolean isCustomJavaEnabled = new ProjectSettings(sc_id).getValue(ProjectSettings.SETTING_ENABLE_CUSTOM_JAVA, "false").equals("true");
         if (!isCustomJavaEnabled) {
             SketchwareUtil.toastError("Custom Java is disabled. Enable it in Advanced Settings first.");
             return;
         }
-        
+
         k();
         new Thread(() -> {
             String tempJavaFileName = projectFile.getJavaName();
             if (tempJavaFileName == null || tempJavaFileName.isEmpty()) {
                 tempJavaFileName = currentJavaFileName;
             }
-            
+
             if (tempJavaFileName == null || tempJavaFileName.isEmpty()) {
                 runOnUiThread(() -> { h(); SketchwareUtil.toastError("No Java file selected"); });
                 return;
@@ -1232,7 +1545,7 @@ private void checkAndInitGit() {
         var dialog = new MaterialAlertDialogBuilder(this).create();
         dialog.setTitle(R.string.design_file_selector_title_java);
         dialog.setIcon(R.drawable.ic_mtrl_java);
-        View customView = a.a.a.wB.a(this, R.layout.file_selector_popup_select_java);
+        View customView = wB.a(this, R.layout.file_selector_popup_select_java);
         RecyclerView recyclerView = customView.findViewById(R.id.file_list);
         recyclerView.setLayoutManager(new LinearLayoutManager(getApplicationContext(), RecyclerView.VERTICAL, false));
         var adapter = new JavaFileAdapter(sc_id);
@@ -1280,16 +1593,17 @@ private void checkAndInitGit() {
         Intent intent = new Intent(getApplicationContext(), LogReaderActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         intent.putExtra("sc_id", sc_id);
+        if (q != null && q.packageName != null) intent.putExtra("project_package", q.packageName);
         startActivity(intent);
     }
 
     void toCollectionManager() { launchActivity(ManageCollectionActivity.class, openCollectionManager); }
-    
+
     void toAndroidManifestManager() {
         if (projectFile == null) return;
         launchActivity(AndroidManifestInjection.class, null, new Pair<>("file_name", currentJavaFileName));
     }
-    
+
     void toAppCompatInjectionManager() { if (projectFile != null) launchActivity(ManageAppCompatActivity.class, null, new Pair<>("file_name", projectFile.getXmlName())); }
     void toAssetManager() { launchActivity(ManageAssetsActivity.class, null); }
     void toCppManager()   { launchActivity(ManageCppActivity.class,   null, new Pair<>("pkgName", q.packageName)); }
@@ -1307,9 +1621,15 @@ private void checkAndInitGit() {
         }
     }
     void toFontManager() { launchActivity(ManageFontActivity.class, null); }
+    void toLottieManager() { launchActivity(LottieManagerActivity.class, null); }
     void toImageManager() { launchActivity(ManageImageActivity.class, openImageManager); }
     void toLibraryManager() { launchActivity(ManageLibraryActivity.class, openLibraryManager); }
-    void toViewManager() { launchActivity(ManageViewActivity.class, openViewManager); }
+    void toViewManager() {
+        Intent intent = new Intent(getApplicationContext(), ManageViewActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        intent.putExtra("sc_id", sc_id);
+        openViewManager.launch(intent);
+    }
     void toSoundManager() { launchActivity(ManageSoundActivity.class, null); }
     void toSourceCodeViewer() { launchActivity(SrcViewerActivity.class, null, new Pair<>("current", Helper.getText(fileName))); }
     void toXMLCommandManager() { launchActivity(ManageXMLCommandActivity.class, null); }
@@ -1336,8 +1656,8 @@ private void checkAndInitGit() {
     private static class BuildTask extends BaseTask implements BuildProgressReceiver {
         public static final String ACTION_CANCEL_BUILD = "com.besome.sketch.design.ACTION_CANCEL_BUILD";
         private static final String CHANNEL_ID = "build_notification_channel";
-        private static final java.util.concurrent.Semaphore BUILD_LOCK = new java.util.concurrent.Semaphore(1, true);
-        private static final java.util.concurrent.atomic.AtomicInteger NEXT_NOTIFICATION_ID = new java.util.concurrent.atomic.AtomicInteger(1000);
+        private static final Semaphore BUILD_LOCK = new Semaphore(1, true);
+        private static final AtomicInteger NEXT_NOTIFICATION_ID = new AtomicInteger(1000);
         private final Object terminalStateLock = new Object();
         private final ExecutorService executorService = Executors.newSingleThreadExecutor();
         private final NotificationManager notificationManager;
@@ -1356,6 +1676,9 @@ private void checkAndInitGit() {
         private FloatingProgressWindow fProgress;
         private final TerminalBuildBridge.Listener terminalListener;
         private volatile boolean terminalResultReported;
+        private long buildStartedAt;
+        private boolean releaseBuild;
+        private GetKeyStoreCredentialsDialog.Credentials signingCredentials;
         volatile boolean running;
 
         public BuildTask(DesignActivity activity) {
@@ -1369,23 +1692,30 @@ private void checkAndInitGit() {
             notificationManager = (NotificationManager) activity.getSystemService(Context.NOTIFICATION_SERVICE);
             btnRun = activity.btnRun;
             btnOptions = activity.btnOptions;
-            progressContainer = activity.findViewById(R.id.progress_container);
-            progressText = activity.findViewById(R.id.progress_text);
-            progressBar = activity.findViewById(R.id.progress);
+            progressContainer = activity.binding.progressContainer;
+            progressText = activity.binding.progressText;
+            progressBar = activity.binding.progress;
             fProgress = activity.fProgress;
             this.terminalListener = terminalListener;
         }
 
         private void reportTerminalSuccess(String apkPath) {
-            if (terminalListener == null || terminalResultReported) return;
+            if (terminalResultReported) return;
             terminalResultReported = true;
-            terminalListener.onSuccess(apkPath);
+            BuildHistoryStore.record(appContext, buildScId, true, buildStartedAt, apkPath, null);
+            if (terminalListener != null) terminalListener.onSuccess(apkPath);
+            DesignActivity activity = getActivity();
+            if (activity != null && terminalListener == null) {
+                activity.runOnUiThread(() -> Snackbar.make(activity.coordinatorLayout,
+                        "APK built successfully", Snackbar.LENGTH_LONG).setAction("OK", view -> { }).show());
+            }
         }
 
         private void reportTerminalFailure(String message) {
-            if (terminalListener == null || terminalResultReported) return;
+            if (terminalResultReported) return;
             terminalResultReported = true;
-            terminalListener.onFailure(message);
+            BuildHistoryStore.record(appContext, buildScId, false, buildStartedAt, null, message);
+            if (terminalListener != null) terminalListener.onFailure(message);
         }
 
         private void reportTerminalCanceled() {
@@ -1411,6 +1741,102 @@ private void checkAndInitGit() {
         }
 
         public void execute() {
+            DesignActivity activity = getActivity();
+            if (activity == null) return;
+            int compileSdk = new ProjectSettings(buildScId).getCompileSdkVersion();
+            if (!AndroidSdkPlatformManager.isPlatformInstalled(compileSdk)) {
+                new MaterialAlertDialogBuilder(activity)
+                        .setTitle("Android SDK platform required")
+                        .setMessage("Android API " + compileSdk + " is selected, but its platform is not installed. Download it from Build Tools before building this project.")
+                        .setPositiveButton("Open Build Tools", (dialog, which) ->
+                                activity.startActivity(new Intent(activity, BuildToolsActivity.class).putExtra("sc_id", buildScId)))
+                        .setNegativeButton("Cancel", null)
+                        .show();
+                reportTerminalFailure("Android API " + compileSdk + " is not installed.");
+                return;
+            }
+
+            BuildSettings settings = new BuildSettings(buildScId);
+            releaseBuild = settings.isReleaseBuildMode();
+            String selectedKeystoreId = settings.getSelectedKeystoreId();
+            boolean usesDefaultDebugKey = !releaseBuild
+                    && BuildSettings.DEFAULT_DEBUG_KEYSTORE_ID.equals(selectedKeystoreId);
+            if (usesDefaultDebugKey) {
+                beginBuild();
+                return;
+            }
+
+            KeystoreRepository.Entry keystore = new KeystoreRepository(activity).findById(selectedKeystoreId);
+            if (keystore == null || !keystore.getFile().isFile() || keystore.getFile().length() == 0L) {
+                showBuildSettingsRequiredDialog(activity, releaseBuild
+                        ? "Release mode requires a valid custom keystore. Select one in Build Settings."
+                        : "The selected debug keystore is missing. Choose another key or use the default debug key in Build Settings.");
+                return;
+            }
+
+            ProjectSigningCredentialsStore.Credentials savedCredentials =
+                    ProjectSigningCredentialsStore.get(activity, buildScId, keystore.getId());
+            if (savedCredentials != null) {
+                signingCredentials = savedCredentials.toSigningCredentials(keystore.getPath());
+                beginBuild();
+                return;
+            }
+
+            GetKeyStoreCredentialsDialog credentialsDialog = new GetKeyStoreCredentialsDialog(activity,
+                    R.drawable.ic_mtrl_key,
+                    releaseBuild ? "Release signing credentials" : "Debug signing credentials",
+                    "Enter the passwords for " + keystore.getName() + ".",
+                    keystore.getPath(), keystore.getAlias());
+            credentialsDialog.setListener(credentials -> {
+                signingCredentials = credentials;
+                try {
+                    new KeystoreRepository(activity).updateAlias(keystore.getId(), credentials.getKeyAlias());
+                    ProjectSigningCredentialsStore.save(activity, buildScId, keystore.getId(),
+                            credentials.getKeyAlias(), credentials.getKeyStorePassword(),
+                            credentials.getKeyPassword(), credentials.getSigningAlgorithm());
+                } catch (Exception credentialError) {
+                    Log.w("DesignActivity$BuildTask", "Could not save encrypted signing credentials", credentialError);
+                }
+                beginBuild();
+            });
+            credentialsDialog.setCancelListener(this::cancelBeforeBuild);
+            credentialsDialog.show();
+        }
+
+        private void showBuildSettingsRequiredDialog(DesignActivity activity, String message) {
+            new MaterialAlertDialogBuilder(activity)
+                    .setTitle("Keystore selection required")
+                    .setMessage(message)
+                    .setNegativeButton("Cancel", (dialog, which) -> cancelBeforeBuild())
+                    .setPositiveButton("Build Settings", (dialog, which) -> {
+                        BuildSettingsBottomSheet sheet = BuildSettingsBottomSheet.newInstance(buildScId);
+                        sheet.show(activity.getSupportFragmentManager(), BuildSettingsBottomSheet.TAG);
+                        finishBeforeBuildFailure("Build settings need a valid keystore selection before building.");
+                    })
+                    .setOnCancelListener(dialog -> cancelBeforeBuild())
+                    .show();
+        }
+
+        private void finishBeforeBuildFailure(String message) {
+            synchronized (terminalStateLock) {
+                isBuildFinished = true;
+            }
+            reportTerminalFailure(message);
+            executorService.shutdown();
+        }
+
+        private void cancelBeforeBuild() {
+            synchronized (terminalStateLock) {
+                canceled = true;
+                isBuildFinished = true;
+            }
+            reportTerminalCanceled();
+            executorService.shutdown();
+        }
+
+        private void beginBuild() {
+            if (canceled || isBuildFinished) return;
+            buildStartedAt = System.currentTimeMillis();
             running = true;
             activeBuildTask = this;
             onPreExecute();
@@ -1420,6 +1846,7 @@ private void checkAndInitGit() {
         private void onPreExecute() {
             DesignActivity activity = getActivity();
             if (activity == null) return;
+            if (fProgress != null) fProgress.resetProgress();
             activity.runOnUiThread(() -> {
                 updateRunButton(true);
                 activity.r.a("P1I10", Boolean.TRUE);
@@ -1427,8 +1854,8 @@ private void checkAndInitGit() {
                 maybeShowNotification();
             });
         }
-        
-                private void doInBackground() {
+
+        private void doInBackground() {
             DesignActivity activity = getActivity();
             boolean buildLockAcquired = false;
             try {
@@ -1438,11 +1865,11 @@ private void checkAndInitGit() {
                 }
                 onProgress("Waiting for another build to finish...", 1);
                 while (!canceled && !buildLockAcquired) {
-                    buildLockAcquired = BUILD_LOCK.tryAcquire(250, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    buildLockAcquired = BUILD_LOCK.tryAcquire(250, TimeUnit.MILLISECONDS);
                 }
                 if (canceled) return;
                 new CompileErrorSaver(buildScId).deleteSavedLogs();
-                mod.sketchlibx.project.history.TimeMachineManager.takeSnapshot(buildScId);
+                TimeMachineManager.takeSnapshot(buildScId);
                 var sc_id = buildScId;
                 CustomGradleBuildManager.prepareBuild(sc_id);
                 if (canceled) return;
@@ -1481,7 +1908,8 @@ private void checkAndInitGit() {
                 var fileManager = jC.b(sc_id);
                 var dataManager = jC.a(sc_id);
                 var libraryManager = jC.c(sc_id);
-                q.a(libraryManager, fileManager, dataManager);
+                q.a(libraryManager, fileManager, dataManager,
+                        releaseBuild ? yq.ExportType.SIGN_APP : yq.ExportType.DEBUG_APP);
                 builder.buildBuiltInLibraryInformation();
                 q.b(fileManager, dataManager, libraryManager, builder.getBuiltInLibraryManager());
                 q.f();
@@ -1520,20 +1948,55 @@ private void checkAndInitGit() {
                 onProgress("Building APK...", 19);
                 builder.buildApk();
                 if (canceled) return;
+                if (signingCredentials != null) {
+                    onProgress("Aligning APK...", 20);
+                    builder.runZipalign(builder.yq.unsignedUnalignedApkPath,
+                            builder.yq.unsignedAlignedApkPath);
+                }
                 onProgress("Signing APK...", 20);
-                builder.signDebugApk();
+                if (signingCredentials == null) {
+                    builder.signDebugApk();
+                } else {
+                    Security.addProvider(new BouncyCastleProvider());
+                    CustomKeySigner.signZip(
+                            new ZipSigner(),
+                            signingCredentials.getKeyStorePath(),
+                            signingCredentials.getKeyStorePassword().toCharArray(),
+                            signingCredentials.getKeyAlias(),
+                            signingCredentials.getKeyPassword().toCharArray(),
+                            signingCredentials.getSigningAlgorithm(),
+                            builder.yq.unsignedAlignedApkPath,
+                            builder.yq.finalToInstallApkPath
+                    );
+                }
                 if (canceled) return;
                 if (!markSuccessUnlessCanceled()) return;
                 if (terminalListener == null) {
-                    try {
-                        activity.installBuiltApk();
-                    } catch (RuntimeException installError) {
-                        activity.runOnUiThread(() -> SketchwareUtil.toastError("Build succeeded, but the APK installer could not be opened: "
-                                + (installError.getMessage() == null ? installError.getClass().getSimpleName() : installError.getMessage())));
+                    if (RemoteAdbManager.isRemoteRunEnabled(appContext, buildScId)) {
+                        try {
+                            RemoteAdbManager.deploy(appContext, q.finalToInstallApkPath, q.packageName);
+                            DesignActivity remoteActivity = getActivity();
+                            if (remoteActivity != null) remoteActivity.runOnUiThread(() ->
+                                    SketchwareUtil.toast("Build installed and launched on the wireless test device."));
+                        } catch (Exception remoteInstallError) {
+                            Log.e("DesignActivity$BuildTask", "Build succeeded, but wireless deployment failed.", remoteInstallError);
+                            DesignActivity remoteActivity = getActivity();
+                            if (remoteActivity != null) remoteActivity.runOnUiThread(() ->
+                                    SketchwareUtil.toastError("Build succeeded, but wireless install failed: "
+                                            + (remoteInstallError.getMessage() == null
+                                            ? remoteInstallError.getClass().getSimpleName() : remoteInstallError.getMessage())));
+                        }
+                    } else {
+                        try {
+                            activity.installBuiltApk();
+                        } catch (RuntimeException installError) {
+                            activity.runOnUiThread(() -> SketchwareUtil.toastError("Build succeeded, but the APK installer could not be opened: "
+                                    + (installError.getMessage() == null ? installError.getClass().getSimpleName() : installError.getMessage())));
+                        }
                     }
                 }
                 try {
-                    neo.sketchware.plugin.PluginManager.notifyBuildSuccess(sc_id);
+                    PluginManager.notifyBuildSuccess(sc_id);
                 } catch (RuntimeException notificationError) {
                     Log.w("DesignActivity$BuildTask", "Build succeeded, but a plugin could not be notified.", notificationError);
                 }
@@ -1542,6 +2005,7 @@ private void checkAndInitGit() {
                 Thread.currentThread().interrupt();
                 synchronized (terminalStateLock) { canceled = true; }
             } catch (MissingFileException e) {
+                CrashlyticsReporter.record(appContext, e, "project_build_missing_file", buildScId);
                 if (!markFailureUnlessCanceled()) return;
                 String message = (e.isMissingDirectory() ? "A required directory is missing: " : "A required file is missing: ")
                         + e.getMissingFile().getAbsolutePath();
@@ -1568,14 +2032,16 @@ private void checkAndInitGit() {
                     dialog.show();
                 });
             } catch (zy e) {
+                CrashlyticsReporter.record(appContext, e, "project_build", buildScId);
                 if (!markFailureUnlessCanceled()) return;
                 reportTerminalFailure(e.getMessage());
                 DesignActivity currentActivity = getActivity();
                 if (currentActivity != null) {
                     currentActivity.indicateCompileErrorOccurred(buildScId, e.getMessage());
-                    neo.sketchware.plugin.PluginManager.notifyBuildError(buildScId, e.getMessage());
+                    PluginManager.notifyBuildError(buildScId, e.getMessage());
                 }
             } catch (Throwable tr) {
+                CrashlyticsReporter.record(appContext, tr, "project_build_unhandled", buildScId);
                 if (!markFailureUnlessCanceled()) return;
                 LogUtil.e("DesignActivity$BuildTask", "Failed to build project", tr);
                 String error = Log.getStackTraceString(tr);
@@ -1583,7 +2049,7 @@ private void checkAndInitGit() {
                 DesignActivity currentActivity = getActivity();
                 if (currentActivity != null) {
                     currentActivity.indicateCompileErrorOccurred(buildScId, error);
-                    neo.sketchware.plugin.PluginManager.notifyBuildError(buildScId, error);
+                    PluginManager.notifyBuildError(buildScId, error);
                 }
             } finally {
                 if (buildLockAcquired) BUILD_LOCK.release();
@@ -1610,7 +2076,7 @@ private void checkAndInitGit() {
                 }
             }
         }
-        
+
         @Override
         public void onProgress(String progress, int step) {
             int totalSteps = 20;
@@ -1624,12 +2090,19 @@ private void checkAndInitGit() {
                     progressText.setText("Cancellation requested. Finishing the active build step…");
                     return;
                 }
-                progressBar.setIndeterminate(step == -1);
                 progressText.setText(progress);
-                int progressInt = (step * 100) / totalSteps;
-                progressBar.setProgress(progressInt, true);
-                Log.d("DesignActivity$BuildTask", step + " / " + totalSteps);
-                updateNotification(progress + " (" + step + " / " + totalSteps + ")");
+                progressBar.setIndeterminate(step < 0);
+                if (step >= 0) {
+                    int boundedStep = Math.max(0, Math.min(step, totalSteps));
+                    int progressInt = (boundedStep * 100) / totalSteps;
+                    progressBar.setProgress(progressInt, true);
+                }
+                if (step >= 0) {
+                    Log.d("DesignActivity$BuildTask", step + " / " + totalSteps);
+                    updateNotification(progress + " (" + step + " / " + totalSteps + ")");
+                } else {
+                    updateNotification(progress + " (working…)");
+                }
             });
             if (!canceled && fProgress != null) fProgress.updateProgress(step);
         }
@@ -1660,7 +2133,7 @@ private void checkAndInitGit() {
                     cancelBuildNotifications();
                 }
             };
-            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) cleanup.run();
+            if (Looper.myLooper() == Looper.getMainLooper()) cleanup.run();
             else activity.runOnUiThread(cleanup);
         }
 
@@ -1674,9 +2147,9 @@ private void checkAndInitGit() {
             if (activity != null) activity.runOnUiThread(() -> {
                 if (!activity.isDestroyed()) {
                     btnRun.setEnabled(false);
-                    btnRun.setText("Stopping…");
+                    btnRun.setText("Stop");
                     progressBar.setIndeterminate(true);
-                    progressText.setText("Cancellation requested. Waiting for the active compiler step to finish…");
+                    progressText.setText("Cancelling building...");
                 }
             });
         }
@@ -1684,8 +2157,8 @@ private void checkAndInitGit() {
         private void cancelBuildNotifications() {
             if (notificationManager == null) return;
             notificationManager.cancel(notificationId);
-            if (android.os.Build.VERSION.SDK_INT >= 26) {
-                for (android.service.notification.StatusBarNotification notification : notificationManager.getActiveNotifications()) {
+            if (Build.VERSION.SDK_INT >= 26) {
+                for (StatusBarNotification notification : notificationManager.getActiveNotifications()) {
                     if (CHANNEL_ID.equals(notification.getNotification().getChannelId())) {
                         notificationManager.cancel(notification.getId());
                     }
@@ -1775,6 +2248,20 @@ private void checkAndInitGit() {
             DesignActivity activity = getActivity();
             if (activity != null) {
                 activity.loadProject(savedInstanceState != null);
+                String requestedScreen = activity.getIntent().getStringExtra("open_screen");
+                if (savedInstanceState == null && requestedScreen != null && !requestedScreen.trim().isEmpty()) {
+                    hC registry = jC.b(DesignActivity.sc_id);
+                    if (registry != null && registry.b() != null) {
+                        for (ProjectFileBean bean : registry.b()) {
+                            if (bean != null && bean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY
+                                    && requestedScreen.equals(bean.fileName)) {
+                                activity.projectFile = bean;
+                                activity.currentJavaFileName = bean.getJavaName();
+                                break;
+                            }
+                        }
+                    }
+                }
                 activity.runOnUiThread(() -> {
                     activity.updateBottomMenu();
                     activity.refresh();
@@ -1835,9 +2322,9 @@ private void checkAndInitGit() {
                 jC.a(sc_id).j();
                 jC.d(sc_id).x();
                 jC.c(sc_id).l();
-                
-                mod.sketchlibx.project.history.TimeMachineManager.takeSnapshot(sc_id);
-                
+
+                TimeMachineManager.takeSnapshot(sc_id);
+
                 activity.runOnUiThread(() -> {
                     bB.a(activity.getApplicationContext(), Helper.getResString(R.string.common_message_complete_save), bB.TOAST_NORMAL).show();
                     activity.saveVersionCodeInformationToProject();
@@ -1872,9 +2359,9 @@ private void checkAndInitGit() {
                 jC.d(sc_id).x();
                 jC.c(sc_id).l();
                 jC.d(sc_id).h();
-                
-                mod.sketchlibx.project.history.TimeMachineManager.takeSnapshot(sc_id);
-                
+
+                TimeMachineManager.takeSnapshot(sc_id);
+
                 activity.runOnUiThread(() -> {
                     bB.a(activity.getApplicationContext(), Helper.getResString(R.string.common_message_complete_save), bB.TOAST_NORMAL).show();
                     activity.saveVersionCodeInformationToProject();
@@ -1941,13 +2428,13 @@ private void checkAndInitGit() {
             else return new TerminalFragment();
         }
     }
-    
+
     public void jumpToFileAndTab(String searchFileName, int tabIndex) {
         ProjectFileBean fileBean = jC.b(sc_id).b(searchFileName);
         if (fileBean == null) {
             fileBean = jC.b(sc_id).a(searchFileName);
         }
-        
+
         if (fileBean != null) {
             this.projectFile = fileBean;
             refreshFileSelector();
@@ -1958,48 +2445,48 @@ private void checkAndInitGit() {
             SketchwareUtil.toastError("Could not find file: " + searchFileName);
         }
     }
-    
-    public void handleSearchResult(mod.sketchlibx.search.SearchResult result) {
+
+    public void handleSearchResult(SearchResult result) {
         ProjectFileBean fileBean = jC.b(sc_id).b(result.fileName);
         if (fileBean == null) {
             fileBean = jC.b(sc_id).a(result.fileName);
         }
-        
+
         if (fileBean != null) {
-            k(); 
-            
-            boolean isDifferentFile = (this.projectFile == null) || 
+            k();
+
+            boolean isDifferentFile = (this.projectFile == null) ||
                 (!this.projectFile.getJavaName().equals(fileBean.getJavaName()));
 
             this.projectFile = fileBean;
             refreshFileSelector();
             viewPager.setCurrentItem(result.tabIndex, false);
             refresh();
-            
+
             int delayTime = isDifferentFile ? 850 : 350;
 
             new Handler(Looper.getMainLooper()).postDelayed(() -> {
                 try {
                     if (result.category.equals("View") && result.targetId != null) {
-                        
+
                         if (result.title.contains("(Drawer")) {
-                            if (!drawer.isDrawerOpen(androidx.core.view.GravityCompat.END)) {
-                                drawer.openDrawer(androidx.core.view.GravityCompat.END);
+                            if (!drawer.isDrawerOpen(GravityCompat.END)) {
+                                drawer.openDrawer(GravityCompat.END);
                             }
                         }
-                        
+
                         if (viewTabAdapter != null) {
                             viewTabAdapter.showHidePropertyView(true);
                         }
-                        
-                        com.besome.sketch.editor.view.ViewProperty viewProperty = findViewById(R.id.view_property);
+
+                        ViewProperty viewProperty = binding.viewProperty;
                         if (viewProperty != null) {
                             viewProperty.setVisibility(View.VISIBLE);
-                            viewProperty.a(result.targetId); 
+                            viewProperty.a(result.targetId);
                         }
-                        
+
                     } else if (result.category.equals("Logic Block") && result.targetId != null && result.eventName != null) {
-                        Intent intent = new Intent(DesignActivity.this, com.besome.sketch.editor.LogicEditorActivity.class);
+                        Intent intent = new Intent(DesignActivity.this, LogicEditorActivity.class);
                         intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
                         intent.putExtra("sc_id", sc_id);
                         intent.putExtra("id", result.targetId);
@@ -2008,36 +2495,36 @@ private void checkAndInitGit() {
                         intent.putExtra("event_text", result.eventName);
                         startActivity(intent);
                     } else if (result.category.equals("Component") || result.category.equals("Variable") || result.category.equals("List")) {
-                        pro.sketchware.utility.SketchwareUtil.toast("Switched to " + result.category + " tab");
+                        SketchwareUtil.toast("Switched to " + result.category + " tab");
                     }
                 } catch (Exception e) {
                     Log.e("DeepLink", "Failed to resolve deep link", e);
                 } finally {
-                    h(); 
+                    h();
                 }
             }, delayTime);
 
         } else {
-            pro.sketchware.utility.SketchwareUtil.toastError("Could not find file: " + result.fileName);
+            SketchwareUtil.toastError("Could not find file: " + result.fileName);
         }
     }
-    
+
     public void reloadProjectAfterTimeTravel() {
         k();
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             try {
-                jC.a(); 
-                cC.a(); 
-                bC.a(); 
-                
+                jC.a();
+                cC.a();
+                bC.a();
+
                 Intent intent = getIntent();
-                finish(); 
-                startActivity(intent); 
+                finish();
+                startActivity(intent);
                 SketchwareUtil.toast("Reverted successfully");
             } catch (Exception e) {
                 h();
                 SketchwareUtil.toastError("Failed to restart design interface: " + e.getMessage());
             }
-        }, 1000); 
+        }, 1000);
     }
 }

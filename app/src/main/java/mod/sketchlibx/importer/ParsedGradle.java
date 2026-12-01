@@ -19,6 +19,7 @@ public class ParsedGradle {
     public static final String FIELD_TARGET_SDK = "targetSdk";
     public static final String FIELD_COMPILE_SDK = "compileSdk";
     public static final String FIELD_VIEW_BINDING = "viewBinding";
+    public static final String FIELD_BUILD_CONFIG = "buildConfig";
     public static final String FIELD_JAVA_VERSION = "javaVersion";
     public static final String FIELD_MULTIDEX = "multiDex";
     public static final String FIELD_MINIFY_ENABLED = "minifyEnabled";
@@ -39,8 +40,8 @@ public class ParsedGradle {
     public String versionName   = "1.0";
     public String appName = null;
     public int    minSdk        = 21;
-    public int    targetSdk     = 34;
-    public int    compileSdk    = 34;
+    public int    targetSdk     = 36;
+    public int    compileSdk    = 36;
 
     public String javaVersion = "1.8";
 
@@ -57,6 +58,7 @@ public class ParsedGradle {
     public boolean hasMaterial3 = false;
     public boolean viewBindingEnabled = false;
     public boolean dataBindingEnabled = false;  // NOTE: generated Binding classes are never imported
+    public boolean buildConfigEnabled = true;
     public boolean multiDexEnabled    = false;
 
     // ── Native / local library flags ─────────────────────────────────────────

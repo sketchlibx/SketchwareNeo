@@ -594,12 +594,35 @@ public class Ix {
             }
             {
                 XmlBuilder activityTag = new XmlBuilder("activity");
-                activityTag.addAttribute("android", "name", "." + javaName.substring(0, javaName.length() - 5));
+                String simpleActivityName = javaName.substring(0, javaName.length() - 5);
+                String customScreenPackage = projectFileBean.packageNameOverride == null ? "" : projectFileBean.packageNameOverride.trim();
+                activityTag.addAttribute("android", "name", customScreenPackage.isEmpty()
+                        ? "." + simpleActivityName : customScreenPackage + "." + simpleActivityName);
 
-                if (!AndroidManifestInjector.getActivityAttrs(activityTag, c.sc_id, projectFileBean.getJavaName())) {
+                AndroidManifestInjector.getActivityAttrs(activityTag, c.sc_id, projectFileBean.getJavaName());
+                String activityName = projectFileBean.getJavaName();
+                if (!AndroidManifestInjector.isActivityAttributeUsed("android:configChanges", c.sc_id, activityName)
+                        && projectFileBean.handleConfigChanges) {
                     activityTag.addAttribute("android", "configChanges", "orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout");
-                    activityTag.addAttribute("android", "hardwareAccelerated", "true");
+                }
+                if (!AndroidManifestInjector.isActivityAttributeUsed("android:hardwareAccelerated", c.sc_id, activityName)) {
+                    activityTag.addAttribute("android", "hardwareAccelerated", String.valueOf(!projectFileBean.disableHardwareAcceleration));
+                }
+                if (projectFileBean.supportsPictureInPicture
+                        && !AndroidManifestInjector.isActivityAttributeUsed("android:supportsPictureInPicture", c.sc_id, activityName)) {
                     activityTag.addAttribute("android", "supportsPictureInPicture", "true");
+                }
+                if (projectFileBean.showWhenLocked && !AndroidManifestInjector.isActivityAttributeUsed("android:showWhenLocked", c.sc_id, activityName)) {
+                    activityTag.addAttribute("android", "showWhenLocked", "true");
+                }
+                if (projectFileBean.turnScreenOn && !AndroidManifestInjector.isActivityAttributeUsed("android:turnScreenOn", c.sc_id, activityName)) {
+                    activityTag.addAttribute("android", "turnScreenOn", "true");
+                }
+                if (projectFileBean.excludeFromRecents && !AndroidManifestInjector.isActivityAttributeUsed("android:excludeFromRecents", c.sc_id, activityName)) {
+                    activityTag.addAttribute("android", "excludeFromRecents", "true");
+                }
+                if (projectFileBean.noHistory && !AndroidManifestInjector.isActivityAttributeUsed("android:noHistory", c.sc_id, activityName)) {
+                    activityTag.addAttribute("android", "noHistory", "true");
                 }
                 if (!AndroidManifestInjector.isActivityThemeUsed(activityTag, c.sc_id, projectFileBean.getJavaName())) {
                     if (c.g) {
@@ -655,7 +678,7 @@ public class Ix {
             }
         }
 
-        if (!hasDebugActivity) {
+        if (!hasDebugActivity && c.isDebugBuild) {
             XmlBuilder activityTag = new XmlBuilder("activity");
             activityTag.addAttribute("android", "name", ".DebugActivity");
             activityTag.addAttribute("android", "screenOrientation", "portrait");

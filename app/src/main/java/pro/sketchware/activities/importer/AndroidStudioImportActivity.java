@@ -3,19 +3,14 @@ package pro.sketchware.activities.importer;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.res.ColorStateList;
-import android.database.Cursor;
-import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.DocumentsContract;
 import android.view.View;
 import android.widget.Toast;
 
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
-import com.besome.sketch.lib.base.PaletteAwareAppCompatActivity;
+import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.WindowCompat;
 
 import com.google.android.material.chip.Chip;
@@ -41,6 +36,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -51,11 +47,14 @@ import mod.sketchlibx.importer.ImportLogger;
 import mod.sketchlibx.importer.ImportOptions;
 import mod.sketchlibx.project.git.GitWorkspace;
 import mod.sketchlibx.project.git.GitSourceExporter;
+import dev.sketchlibx.filepicker.FilePickerCallback;
+import dev.sketchlibx.filepicker.FilePickerDialogFragment;
+import dev.sketchlibx.filepicker.FilePickerOptions;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.R;
 import pro.sketchware.databinding.ActivityAndroidStudioImportBinding;
 
-public class AndroidStudioImportActivity extends PaletteAwareAppCompatActivity {
+public class AndroidStudioImportActivity extends AppCompatActivity {
     private static final int MAX_TREE_ENTRIES = 50000;
     private static final long MAX_TREE_BYTES = 1024L * 1024L * 1024L;
     private static final String[] SKIP_DIRS = {".git", ".gradle", ".idea", "build", ".cxx", "captures", "intermediates", "tmp"};
@@ -73,16 +72,6 @@ public class AndroidStudioImportActivity extends PaletteAwareAppCompatActivity {
 
     private ActivityAndroidStudioImportBinding binding;
 
-    private final ActivityResultLauncher<Intent> zipPicker = registerForActivityResult(
-            new ActivityResultContracts.StartActivityForResult(), result -> {
-                if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null && result.getData().getData() != null) {
-                    copyUriAndInspect(result.getData().getData());
-                }
-            });
-    private final ActivityResultLauncher<Uri> folderPicker = registerForActivityResult(
-            new ActivityResultContracts.OpenDocumentTree(), uri -> {
-                if (uri != null) copyTreeAndInspect(uri);
-            });
 
     @Override
     public void onCreate(@Nullable Bundle state) {
@@ -100,7 +89,7 @@ public class AndroidStudioImportActivity extends PaletteAwareAppCompatActivity {
         });
 
         binding.cardFolder.setOnClickListener(v -> {
-            if (!working) folderPicker.launch(null);
+            if (!working) launchFolderPicker();
         });
 
         binding.cardZip.setOnClickListener(v -> {
@@ -140,31 +129,77 @@ public class AndroidStudioImportActivity extends PaletteAwareAppCompatActivity {
     }
 
     private void launchZipPicker() {
-        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        pick.addCategory(Intent.CATEGORY_OPENABLE);
-        pick.setType("*/*");
-        pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"});
-        try {
-            zipPicker.launch(pick);
-        } catch (Exception e) {
-            toast("No file picker is available.");
-        }
+        FilePickerOptions options = new FilePickerOptions();
+        options.setExtensions(new String[]{"zip"});
+        options.setTitle("Select Android Studio project ZIP");
+        FilePickerCallback callback = new FilePickerCallback() {
+            @Override
+            public void onFileSelected(File file) {
+                copySelectedZipAndInspect(file);
+            }
+        };
+        new FilePickerDialogFragment(options, callback).show(getSupportFragmentManager(), "android_studio_zip_picker");
     }
 
-    private void copyUriAndInspect(Uri uri) {
+    private void launchFolderPicker() {
+        FilePickerOptions options = new FilePickerOptions();
+        options.setTitle("Select Android Studio project folder");
+        boolean enabled = enableFolderSelection(options);
+        if (!enabled) {
+            toast("Folder selection is not supported by the installed Sketchware file picker version.");
+            return;
+        }
+        FilePickerCallback callback = new FilePickerCallback() {
+            @Override
+            public void onFileSelected(File folder) {
+                copySelectedFolderAndInspect(folder);
+            }
+        };
+        new FilePickerDialogFragment(options, callback).show(getSupportFragmentManager(), "android_studio_folder_picker");
+    }
+
+
+    private boolean enableFolderSelection(FilePickerOptions options) {
+        try {
+            Method method = options.getClass().getMethod("setSelectFolder", boolean.class);
+            method.invoke(options, true);
+            return true;
+        } catch (Exception ignored) {
+        }
+        try {
+            Class<?> selectionModeClass = Class.forName("dev.sketchlibx.filepicker.SelectionMode");
+            Object[] modes = selectionModeClass.getEnumConstants();
+            if (modes == null) return false;
+            Method setter = options.getClass().getMethod("setSelectionMode", selectionModeClass);
+            for (Object mode : modes) {
+                String name = ((Enum<?>) mode).name().toUpperCase(Locale.ROOT);
+                if ((name.contains("FOLDER") || name.contains("DIRECTORY")) && !name.contains("BOTH")) {
+                    setter.invoke(options, mode);
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    private void copySelectedZipAndInspect(File selected) {
+        if (selected == null || !selected.isFile() || !selected.getName().toLowerCase(Locale.ROOT).endsWith(".zip")) {
+            toast("Select a valid Android Studio ZIP archive.");
+            return;
+        }
         clearPreviousSelection();
         repositoryUrl = "";
         runWorking("Copying selected ZIP…", () -> {
             File dest = new File(getCacheDir(), "as_selected_" + System.nanoTime() + ".zip");
-            try (InputStream in = getContentResolver().openInputStream(uri); OutputStream out = new FileOutputStream(dest)) {
-                if (in == null) throw new java.io.IOException("The selected file could not be opened.");
+            try (InputStream in = new BufferedInputStream(new FileInputStream(selected)); OutputStream out = new FileOutputStream(dest)) {
                 copyStream(in, out, MAX_TREE_BYTES);
             } catch (Exception e) {
                 deleteRecursively(dest);
                 throw e;
             }
             try {
-                inspectStagedZip(dest, queryDisplayName(uri), "ZIP archive selected");
+                inspectStagedZip(dest, selected.getName(), "ZIP archive selected");
             } catch (Exception e) {
                 deleteRecursively(dest);
                 throw e;
@@ -172,7 +207,11 @@ public class AndroidStudioImportActivity extends PaletteAwareAppCompatActivity {
         });
     }
 
-    private void copyTreeAndInspect(Uri treeUri) {
+    private void copySelectedFolderAndInspect(File selectedFolder) {
+        if (selectedFolder == null || !selectedFolder.isDirectory() || !selectedFolder.canRead()) {
+            toast("Select a readable Android Studio project folder.");
+            return;
+        }
         clearPreviousSelection();
         repositoryUrl = "";
         runWorking("Reading selected project folder…", () -> {
@@ -180,15 +219,12 @@ public class AndroidStudioImportActivity extends PaletteAwareAppCompatActivity {
             File zip = new File(getCacheDir(), "as_folder_" + System.nanoTime() + ".zip");
             if (!staging.mkdirs() && !staging.isDirectory()) throw new java.io.IOException("Cannot create temporary project directory.");
             try {
-                try {
-                    getContentResolver().takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                } catch (Exception ignored) {
-                }
+                String root = selectedFolder.getCanonicalPath();
                 TreeCopyState state = new TreeCopyState();
-                copyDocumentTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri), staging, state, 0);
+                copyLocalFolder(selectedFolder, staging, root, state, 0);
                 if (state.files == 0) throw new java.io.IOException("The selected folder appears to be empty.");
                 zipDirectory(staging, zip);
-                inspectStagedZip(zip, "Selected Folder", "Project folder selected and inspected");
+                inspectStagedZip(zip, selectedFolder.getName(), "Project folder selected and inspected");
             } catch (Exception e) {
                 deleteRecursively(zip);
                 throw e;
@@ -196,6 +232,35 @@ public class AndroidStudioImportActivity extends PaletteAwareAppCompatActivity {
                 deleteRecursively(staging);
             }
         });
+    }
+
+    private void copyLocalFolder(File source, File destination, String root, TreeCopyState state, int depth) throws Exception {
+        if (depth > 80) throw new java.io.IOException("Folder nesting is too deep; stopped for safety.");
+        String canonical = source.getCanonicalPath();
+        if (!canonical.equals(root) && !canonical.startsWith(root + File.separator)) {
+            throw new java.io.IOException("A symbolic link points outside the selected project folder.");
+        }
+        if (!destination.exists() && !destination.mkdirs()) throw new java.io.IOException("Cannot create temporary folder.");
+        File[] children = source.listFiles();
+        if (children == null) throw new java.io.IOException("Cannot read project directory " + source.getName());
+        for (File child : children) {
+            if (++state.entries > MAX_TREE_ENTRIES) throw new java.io.IOException("Folder contains too many entries (limit " + MAX_TREE_ENTRIES + ").");
+            String childCanonical = child.getCanonicalPath();
+            if (childCanonical.equals(root) || !childCanonical.startsWith(root + File.separator)) {
+                throw new java.io.IOException("A symbolic link points outside the selected project folder.");
+            }
+            if (child.isDirectory()) {
+                if (shouldSkipDirectory(child.getName())) continue;
+                File target = new File(destination, safeName(child.getName()));
+                copyLocalFolder(child, target, root, state, depth + 1);
+            } else if (child.isFile()) {
+                File target = new File(destination, safeName(child.getName()));
+                try (InputStream in = new BufferedInputStream(new FileInputStream(child)); OutputStream out = new FileOutputStream(target)) {
+                    state.bytes += copyStream(in, out, MAX_TREE_BYTES - state.bytes);
+                }
+                state.files++;
+            }
+        }
     }
 
     private void cloneRepository() {
@@ -499,38 +564,6 @@ public class AndroidStudioImportActivity extends PaletteAwareAppCompatActivity {
         });
     }
 
-    private void copyDocumentTree(Uri treeUri, String documentId, File dest, TreeCopyState state, int depth) throws Exception {
-        if (depth > 80) throw new java.io.IOException("Folder nesting is too deep; stopped for safety.");
-        Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId);
-        String[] columns = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE};
-        try (Cursor cursor = getContentResolver().query(childrenUri, columns, null, null, null)) {
-            if (cursor == null) throw new java.io.IOException("Could not list this folder. Try another file provider.");
-            while (cursor.moveToNext()) {
-                if (++state.entries > MAX_TREE_ENTRIES) throw new java.io.IOException("Folder contains too many entries (limit " + MAX_TREE_ENTRIES + ").");
-                String id = cursor.getString(0);
-                String name = safeName(cursor.getString(1));
-                String mime = cursor.getString(2);
-                if (name.isEmpty() || ".".equals(name) || "..".equals(name)) continue;
-                boolean directory = DocumentsContract.Document.MIME_TYPE_DIR.equals(mime);
-                if (directory && shouldSkipDirectory(name)) continue;
-                Uri childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id);
-                File out = new File(dest, name);
-                String base = dest.getCanonicalPath() + File.separator;
-                if (!out.getCanonicalPath().startsWith(base)) throw new java.io.IOException("Unsafe path in selected folder.");
-                if (directory) {
-                    if (!out.mkdirs() && !out.isDirectory()) throw new java.io.IOException("Could not create folder " + name);
-                    copyDocumentTree(treeUri, id, out, state, depth + 1);
-                } else {
-                    try (InputStream in = getContentResolver().openInputStream(childUri); OutputStream output = new FileOutputStream(out)) {
-                        if (in == null) throw new java.io.IOException("Cannot read " + name);
-                        state.bytes += copyStream(in, output, MAX_TREE_BYTES - state.bytes);
-                    }
-                    state.files++;
-                }
-            }
-        }
-    }
-
     private File zipDirectory(File folder, File zipFile) throws Exception {
         String root = folder.getCanonicalPath() + File.separator;
         byte[] buffer = new byte[16384];
@@ -579,15 +612,6 @@ public class AndroidStudioImportActivity extends PaletteAwareAppCompatActivity {
 
     private static String safeName(String name) {
         return name == null ? "" : name.replace("/", "_").replace("\\", "_").replace(String.valueOf((char) 0), "").trim();
-    }
-
-    private String queryDisplayName(Uri uri) {
-        try (Cursor cursor = getContentResolver().query(uri, new String[]{"_display_name"}, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) return cursor.getString(0);
-        } catch (Exception ignored) {
-        }
-        String last = uri.getLastPathSegment();
-        return last == null ? "Project ZIP" : last;
     }
 
     private long copyStream(InputStream in, OutputStream out, long maxBytes) throws Exception {

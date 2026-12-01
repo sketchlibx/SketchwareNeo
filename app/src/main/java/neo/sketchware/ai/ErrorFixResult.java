@@ -16,6 +16,9 @@ public class ErrorFixResult {
     public String createActivityEventName;
     public String createViewEventTargetId;
     public String createViewEventName;
+    public String createVariableJavaName;
+    public String createVariableName;
+    public int createVariableType = -1;
     public boolean patchable;
 
     public static class Patch {

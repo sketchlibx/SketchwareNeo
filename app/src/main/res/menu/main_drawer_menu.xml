@@ -28,6 +28,14 @@
             android:icon="@drawable/ic_mtrl_build_tools"
             android:title="Build Tools" />
         <item
+            android:id="@+id/wireless_debugging"
+            android:icon="@drawable/ic_build_tools_wireless"
+            android:title="Wireless debugging" />
+        <item
+            android:id="@+id/keystore"
+            android:icon="@drawable/ic_mtrl_key"
+            android:title="Keystore" />
+        <item
             android:id="@+id/system_information"
             android:icon="@drawable/ic_mtrl_info"
             android:title="Neo Information" />

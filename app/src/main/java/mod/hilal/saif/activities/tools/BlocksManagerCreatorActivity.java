@@ -20,6 +20,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -43,6 +44,9 @@ import java.util.regex.Pattern;
 import a.a.a.Rs;
 import mod.hey.studios.util.Helper;
 import mod.hilal.saif.lib.PCP;
+import com.google.android.material.card.MaterialCardView;
+import neo.sketchware.ai.AiResponseCallback;
+import neo.sketchware.ai.CustomBlockGenTask;
 import pro.sketchware.R;
 import pro.sketchware.databinding.ActivityBlocksManagerCreatorBinding;
 import pro.sketchware.lib.base.BaseTextWatcher;
@@ -50,6 +54,7 @@ import pro.sketchware.lib.highlighter.SimpleHighlighter;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.PropertiesUtil;
 import pro.sketchware.utility.SketchwareUtil;
+import pro.sketchware.utility.ThemeUtils;
 
 public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
 
@@ -464,24 +469,24 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
         title.setText("Generate Block with AI");
         title.setTextSize(20);
         title.setTypeface(null, Typeface.BOLD);
-        title.setTextColor(pro.sketchware.utility.ThemeUtils.getColor(this, com.google.android.material.R.attr.colorOnSurface));
+        title.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnSurface));
         root.addView(title);
 
         TextView subtitle = new TextView(this);
         subtitle.setText("Describe the block you want. AI will fill in the name, spec, color, and code below for you to review before saving.");
         subtitle.setTextSize(14);
-        subtitle.setTextColor(pro.sketchware.utility.ThemeUtils.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant));
+        subtitle.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnSurfaceVariant));
         LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(-1, -2);
         subParams.setMargins(0, dp8, 0, dp16);
         subtitle.setLayoutParams(subParams);
         root.addView(subtitle);
 
-        com.google.android.material.card.MaterialCardView card = new com.google.android.material.card.MaterialCardView(this);
+        MaterialCardView card = new MaterialCardView(this);
         card.setCardElevation(0);
         card.setRadius(dp8);
         card.setStrokeWidth((int) (1 * getResources().getDisplayMetrics().density));
-        card.setStrokeColor(pro.sketchware.utility.ThemeUtils.getColor(this, com.google.android.material.R.attr.colorOutlineVariant));
-        card.setCardBackgroundColor(pro.sketchware.utility.ThemeUtils.getColor(this, com.google.android.material.R.attr.colorSurfaceVariant));
+        card.setStrokeColor(ThemeUtils.getColor(this, R.attr.colorOutlineVariant));
+        card.setCardBackgroundColor(ThemeUtils.getColor(this, R.attr.colorSurfaceVariant));
 
         EditText promptInput = new EditText(this);
         promptInput.setHint("e.g. a block that vibrates the phone for a given number of milliseconds");
@@ -493,8 +498,8 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
         promptInput.setMinLines(4);
         promptInput.setMaxLines(10);
         promptInput.setGravity(Gravity.TOP | Gravity.START);
-        promptInput.setTextColor(pro.sketchware.utility.ThemeUtils.getColor(this, com.google.android.material.R.attr.colorOnSurface));
-        promptInput.setHintTextColor(pro.sketchware.utility.ThemeUtils.getColor(this, com.google.android.material.R.attr.colorOutline));
+        promptInput.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnSurface));
+        promptInput.setHintTextColor(ThemeUtils.getColor(this, R.attr.colorOutline));
 
         card.addView(promptInput, new ViewGroup.LayoutParams(-1, -2));
         root.addView(card, new LinearLayout.LayoutParams(-1, -2));
@@ -514,7 +519,7 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
     }
 
     private void runAiBlockGeneration(String prompt) {
-        androidx.appcompat.app.AlertDialog loadingDialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog loadingDialog = new MaterialAlertDialogBuilder(this)
                 .setTitle("Generating block")
                 .setMessage("Asking AI to design the block...")
                 .setCancelable(false)
@@ -522,7 +527,7 @@ public class BlocksManagerCreatorActivity extends BaseAppCompatActivity {
 
         String existingNames = TextUtils.join(", ", id_detector);
 
-        neo.sketchware.ai.CustomBlockGenTask.generate(this, existingNames, prompt, new neo.sketchware.ai.AiResponseCallback() {
+        CustomBlockGenTask.generate(this, existingNames, prompt, new AiResponseCallback() {
             @Override
             public void onSuccess(String responseText) {
                 loadingDialog.dismiss();

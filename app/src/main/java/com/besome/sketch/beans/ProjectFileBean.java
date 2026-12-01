@@ -65,7 +65,26 @@ public class ProjectFileBean extends SelectableBean implements Parcelable {
     public int options = OPTION_ACTIVITY_SHIFT;
     @Expose
     public int orientation;
+    @Expose
+    public boolean showWhenLocked;
+    @Expose
+    public boolean turnScreenOn;
+    @Expose
+    public boolean excludeFromRecents;
+    @Expose
+    public boolean noHistory;
+    @Expose
+    public boolean supportsPictureInPicture;
+    @Expose
+    public boolean disableHardwareAcceleration;
+    @Expose
+    public boolean handleConfigChanges;
+    @Expose
+    public boolean edgeToEdge;
     public String presetName;
+    /** Empty means use the project default package; otherwise this screen uses the exact custom package. */
+    @Expose
+    public String packageNameOverride = "";
     @Expose
     @Deprecated
     public int theme = THEME_NONE;
@@ -161,6 +180,24 @@ public class ProjectFileBean extends SelectableBean implements Parcelable {
         keyboardSetting = parcel.readInt();
         options = parcel.readInt();
         presetName = parcel.readString();
+        if (parcel.dataAvail() >= 24) {
+            showWhenLocked = parcel.readInt() == 1;
+            turnScreenOn = parcel.readInt() == 1;
+            excludeFromRecents = parcel.readInt() == 1;
+            noHistory = parcel.readInt() == 1;
+            disableHardwareAcceleration = parcel.readInt() == 1;
+            handleConfigChanges = parcel.readInt() == 1;
+        }
+        if (parcel.dataAvail() >= 4) {
+            supportsPictureInPicture = parcel.readInt() == 1;
+        }
+        if (parcel.dataAvail() >= 4) {
+            edgeToEdge = parcel.readInt() == 1;
+        }
+        if (parcel.dataAvail() > 0) {
+            String customPackage = parcel.readString();
+            packageNameOverride = customPackage == null ? "" : customPackage;
+        }
     }
 
     public static String getActivityName(String name) {
@@ -203,6 +240,15 @@ public class ProjectFileBean extends SelectableBean implements Parcelable {
         keyboardSetting = bean.keyboardSetting;
         options = bean.options;
         presetName = bean.presetName;
+        showWhenLocked = bean.showWhenLocked;
+        turnScreenOn = bean.turnScreenOn;
+        excludeFromRecents = bean.excludeFromRecents;
+        noHistory = bean.noHistory;
+        supportsPictureInPicture = bean.supportsPictureInPicture;
+        disableHardwareAcceleration = bean.disableHardwareAcceleration;
+        handleConfigChanges = bean.handleConfigChanges;
+        edgeToEdge = bean.edgeToEdge;
+        packageNameOverride = bean.packageNameOverride == null ? "" : bean.packageNameOverride;
         theme = THEME_NONE;
     }
 
@@ -271,6 +317,15 @@ public class ProjectFileBean extends SelectableBean implements Parcelable {
         dest.writeInt(keyboardSetting);
         dest.writeInt(options);
         dest.writeString(presetName);
+        dest.writeInt(showWhenLocked ? 1 : 0);
+        dest.writeInt(turnScreenOn ? 1 : 0);
+        dest.writeInt(excludeFromRecents ? 1 : 0);
+        dest.writeInt(noHistory ? 1 : 0);
+        dest.writeInt(disableHardwareAcceleration ? 1 : 0);
+        dest.writeInt(handleConfigChanges ? 1 : 0);
+        dest.writeInt(supportsPictureInPicture ? 1 : 0);
+        dest.writeInt(edgeToEdge ? 1 : 0);
+        dest.writeString(packageNameOverride == null ? "" : packageNameOverride);
     }
 
     @IntDef(flag = true,

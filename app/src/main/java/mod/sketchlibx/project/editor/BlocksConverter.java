@@ -341,7 +341,65 @@ public final class BlocksConverter {
             if (line.isEmpty() || line.startsWith("@") || P_METHOD_DECL.matcher(line).matches()) continue;
             finalOut.add(line);
         }
-        return finalOut;
+        return addMissingBraces(finalOut);
+    }
+
+    private static final Pattern P_CONTROL_HEAD = Pattern.compile("^(else\\s+if|if|for)\\s*\\(");
+    private static final Pattern P_BARE_ELSE = Pattern.compile("^else\\s+(.+;)$", Pattern.DOTALL);
+    private static final Pattern P_NESTED_CONTROL = Pattern.compile("^(if|for|while|switch|try|do|else)\\b.*", Pattern.DOTALL);
+    private static final Pattern P_ELSE_IF = Pattern.compile("^else\\s+if\\s*\\((.+)\\)\\s*\\{?\\s*$", Pattern.DOTALL);
+
+    private List<String> addMissingBraces(List<String> lines) {
+        List<String> out = new ArrayList<>();
+        for (String raw : lines) {
+            String line = raw.trim();
+            String head = null;
+            String body = null;
+            if (line.endsWith(";")) {
+                Matcher control = P_CONTROL_HEAD.matcher(line);
+                if (control.find()) {
+                    int close = closingParen(line, control.end() - 1);
+                    if (close > 0) {
+                        head = line.substring(0, close + 1).trim();
+                        body = line.substring(close + 1).trim();
+                    }
+                } else {
+                    Matcher bareElse = P_BARE_ELSE.matcher(line);
+                    if (bareElse.matches()) {
+                        head = "else";
+                        body = bareElse.group(1).trim();
+                    }
+                }
+            }
+            boolean wrap = head != null && body != null && body.length() > 1 && body.endsWith(";")
+                    && !body.startsWith("{") && !P_NESTED_CONTROL.matcher(body).matches();
+            if (wrap) {
+                out.add(head);
+                out.add("{");
+                out.add(body);
+                out.add("}");
+            } else {
+                out.add(raw);
+            }
+        }
+        return out;
+    }
+
+    private int closingParen(String s, int openIdx) {
+        int depth = 0;
+        boolean inString = false;
+        boolean inChar = false;
+        for (int i = openIdx; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\\') { i++; continue; }
+            if (inString) { if (c == '"') inString = false; continue; }
+            if (inChar) { if (c == '\'') inChar = false; continue; }
+            if (c == '"') { inString = true; continue; }
+            if (c == '\'') { inChar = true; continue; }
+            if (c == '(') depth++;
+            else if (c == ')' && --depth == 0) return i;
+        }
+        return -1;
     }
 
      
@@ -502,11 +560,22 @@ public final class BlocksConverter {
         // Parse the condition as a boolean expression block
         String condParam = parseExpr(rawCond, ExprType.BOOLEAN);
 
-        if (pos[0] < lines.size() && P_ELSE.matcher(lines.get(pos[0])).matches()) {
-            pos[0]++;
-            skipOpen(lines, pos);
-            List<Node> body2 = parseSequence(lines, pos);
-            skipClose(lines, pos);
+        List<Node> body2 = null;
+        if (pos[0] < lines.size()) {
+            Matcher elseIf = P_ELSE_IF.matcher(lines.get(pos[0]));
+            if (elseIf.matches()) {
+                Node nested = parseIf(lines, pos, elseIf.group(1).trim());
+                body2 = new ArrayList<>();
+                body2.add(nested);
+            } else if (P_ELSE.matcher(lines.get(pos[0])).matches()) {
+                pos[0]++;
+                skipOpen(lines, pos);
+                body2 = parseSequence(lines, pos);
+                skipClose(lines, pos);
+            }
+        }
+
+        if (body2 != null) {
             node.body2 = body2;
 
             node.bean = new BlockBean(String.valueOf(myId), "if %b then / else", "e", "ifElse");
@@ -1635,6 +1704,13 @@ public final class BlocksConverter {
             return parseExpr(expr.substring(1, expr.length() - 1), hint);
 
          
+        int ternaryQuestion = topLevelOp(expr, "?");
+        if (ternaryQuestion > 0 && topLevelOp(expr.substring(ternaryQuestion + 1), ":") >= 0) {
+            String ternaryType = hint == ExprType.STRING ? "s" : hint == ExprType.BOOLEAN ? "b" : "d";
+            String ternaryOpCode = hint == ExprType.STRING ? "asdString" : hint == ExprType.BOOLEAN ? "asdBoolean" : "asdNumber";
+            return exprRef(exprB1("%s.inputOnly", ternaryType, ternaryOpCode, expr));
+        }
+
         if ("true".equals(expr)) { return exprRef(exprB("true", "b", "true")); }
         if ("false".equals(expr)){ return exprRef(exprB("false", "b", "false")); }
 
@@ -1879,6 +1955,11 @@ public final class BlocksConverter {
             return exprRef(exprB1("%m.list.length()", "d", "lengthList", mSz.group(1)));
 
          
+        Matcher mStringEmpty = Pattern.compile("^(.+)\\.isEmpty\\(\\)$").matcher(expr);
+        if (mStringEmpty.matches() && inferExprType(mStringEmpty.group(1).trim()) == ExprType.STRING)
+            return exprRef(exprB1("%s isEmpty", "b", "isEmpty",
+                    parseExpr(mStringEmpty.group(1).trim(), ExprType.STRING)));
+
         Matcher mIE = Pattern.compile("^([\\w.]+)\\.isEmpty\\(\\)$").matcher(expr);
         if (mIE.matches())
             return exprRef(exprB1("%m.map.isEmpty()", "b", "mapIsEmpty", mIE.group(1)));

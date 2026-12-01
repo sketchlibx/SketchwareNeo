@@ -142,6 +142,12 @@ public final class CodeEditorColorSchemes {
         scheme.setColor(EditorColorScheme.HIGHLIGHTED_DELIMITERS_FOREGROUND, palette.accent);
         scheme.setColor(EditorColorScheme.HIGHLIGHTED_DELIMITERS_BACKGROUND, withAlpha(palette.accent, 0x28));
         scheme.setColor(EditorColorScheme.SELECTION_INSERT, palette.accent);
+        scheme.setColor(EditorColorScheme.SELECTED_TEXT_BACKGROUND, selectionColor(palette));
+        scheme.setColor(EditorColorScheme.TEXT_SELECTED, palette.foreground);
+        scheme.setColor(EditorColorScheme.SELECTION_HANDLE, palette.accent);
+        scheme.setColor(EditorColorScheme.MATCHED_TEXT_BACKGROUND, selectionColor(palette));
+        scheme.setColor(EditorColorScheme.BLOCK_LINE, palette.lineDivider);
+        scheme.setColor(EditorColorScheme.BLOCK_LINE_CURRENT, palette.lineNumber);
     }
 
     public static EditorColorScheme loadTextMateColorScheme(String fallbackTheme) {
@@ -205,6 +211,12 @@ public final class CodeEditorColorSchemes {
         scheme.setColor(EditorColorScheme.SELECTION_INSERT, palette.accent);
         scheme.setColor(EditorColorScheme.HIGHLIGHTED_DELIMITERS_FOREGROUND, palette.accent);
         scheme.setColor(EditorColorScheme.HIGHLIGHTED_DELIMITERS_BACKGROUND, withAlpha(palette.accent, 0x28));
+        scheme.setColor(EditorColorScheme.SELECTED_TEXT_BACKGROUND, selectionColor(palette));
+        scheme.setColor(EditorColorScheme.TEXT_SELECTED, palette.foreground);
+        scheme.setColor(EditorColorScheme.SELECTION_HANDLE, palette.accent);
+        scheme.setColor(EditorColorScheme.MATCHED_TEXT_BACKGROUND, selectionColor(palette));
+        scheme.setColor(EditorColorScheme.BLOCK_LINE, palette.lineDivider);
+        scheme.setColor(EditorColorScheme.BLOCK_LINE_CURRENT, palette.lineNumber);
     }
 
     public static int getTokenColor(Context context, String key) {
@@ -352,7 +364,7 @@ public final class CodeEditorColorSchemes {
         colors.put("editorLineNumber.foreground", hex(p.lineNumber));
         colors.put("editorLineNumber.activeForeground", hex(p.foreground));
         colors.put("editorCursor.foreground", hex(p.accent));
-        colors.put("editor.selectionBackground", hexWithAlpha(p.accent, 0x55));
+        colors.put("editor.selectionBackground", hex(selectionColor(p)));
         colors.put("editor.selectionHighlightBackground", hexWithAlpha(p.accent, 0x24));
         colors.put("editor.lineHighlightBackground", hex(p.lineBackground));
         colors.put("editor.lineHighlightBorder", hex(p.lineDivider));
@@ -374,6 +386,28 @@ public final class CodeEditorColorSchemes {
         addTokenRule(tokenColors, new String[]{"entity.other.attribute-name", "entity.other.attribute-name.xml"}, hex(p.attribute), null);
         addTokenRule(tokenColors, new String[]{"constant.character.entity", "constant.character.entity.xml", "variable.language", "constant.language.java"}, hex(p.accent), null);
         addTokenRule(tokenColors, new String[]{"punctuation.separator.key-value.xml", "punctuation.terminator.tag.xml"}, hex(p.comment), null);
+        addTokenRule(tokenColors, new String[]{"variable", "variable.other", "variable.other.readwrite", "meta.definition.variable"}, hex(p.foreground), null);
+        addTokenRule(tokenColors, new String[]{"variable.parameter", "meta.parameter"}, hex(p.foreground), "italic");
+        addTokenRule(tokenColors, new String[]{"variable.other.constant", "support.constant", "constant.other", "constant.character"}, hex(p.number), null);
+        addTokenRule(tokenColors, new String[]{"support.class", "entity.other.inherited-class", "entity.name.namespace", "entity.name.package", "storage.type.class", "storage.type.interface"}, hex(p.type), null);
+        addTokenRule(tokenColors, new String[]{"storage.type.annotation", "meta.annotation", "punctuation.definition.annotation", "entity.name.type.annotation", "variable.annotation"}, hex(p.accent), null);
+        addTokenRule(tokenColors, new String[]{"keyword.operator", "punctuation.separator", "punctuation.terminator", "punctuation.accessor"}, hex(p.attribute), null);
+        addTokenRule(tokenColors, new String[]{"punctuation.section", "punctuation.definition.block", "punctuation.definition.parameters", "meta.brace"}, hex(p.foreground), null);
+        addTokenRule(tokenColors, new String[]{"string.regexp", "constant.character.escape", "string.interpolated"}, hex(p.accent), null);
+        addTokenRule(tokenColors, new String[]{"entity.other.attribute-name.namespace.xml", "entity.name.tag.namespace.xml", "punctuation.separator.namespace.xml"}, hex(p.type), null);
+        addTokenRule(tokenColors, new String[]{"meta.tag.preprocessor.xml", "meta.tag.sgml.doctype", "punctuation.definition.tag.xml"}, hex(p.comment), null);
+        addTokenRule(tokenColors, new String[]{"support.type.property-name", "support.type.property-name.json", "meta.structure.dictionary.key.json string"}, hex(p.attribute), null);
+        addTokenRule(tokenColors, new String[]{"string.quoted.double.json", "meta.structure.dictionary.value.json string.quoted.double.json"}, hex(p.string), null);
+        addTokenRule(tokenColors, new String[]{"constant.language.json", "constant.language.boolean", "constant.language.null"}, hex(p.keyword), null);
+        addTokenRule(tokenColors, new String[]{"support.type.property-name.css", "support.type.vendored.property-name.css", "meta.property-name.css"}, hex(p.attribute), null);
+        addTokenRule(tokenColors, new String[]{"support.constant.property-value.css", "meta.property-value.css", "constant.other.color.rgb-value.css", "keyword.other.unit.css"}, hex(p.number), null);
+        addTokenRule(tokenColors, new String[]{"entity.other.attribute-name.class.css", "entity.other.attribute-name.id.css", "entity.name.tag.css"}, hex(p.tag), null);
+        addTokenRule(tokenColors, new String[]{"entity.name.function.kotlin", "entity.name.function.groovy", "support.function.builtin"}, hex(p.function), null);
+        addTokenRule(tokenColors, new String[]{"markup.heading", "entity.name.section.markdown", "punctuation.definition.heading"}, hex(p.keyword), "bold");
+        addTokenRule(tokenColors, new String[]{"markup.bold"}, hex(p.foreground), "bold");
+        addTokenRule(tokenColors, new String[]{"markup.italic"}, hex(p.foreground), "italic");
+        addTokenRule(tokenColors, new String[]{"markup.underline.link", "string.other.link", "markup.inline.raw", "markup.fenced_code"}, hex(p.string), null);
+        addTokenRule(tokenColors, new String[]{"invalid", "invalid.illegal"}, hex(p.keyword), null);
         root.put("tokenColors", tokenColors);
         return root.toString();
     }
@@ -428,6 +462,13 @@ public final class CodeEditorColorSchemes {
         return dark
                 ? new Palette(0xFF282A36, 0xFFF8F8F2, 0xFFFF79C6, 0xFFF1FA8C, 0xFFBD93F9, 0xFF6272A4, 0xFF50FA7B, 0xFF8BE9FD, 0xFF8BE9FD, 0xFFFFB86C, 0xFFFF79C6)
                 : new Palette(0xFFF8F8FF, 0xFF282A36, 0xFFB00070, 0xFF596800, 0xFF6542B4, 0xFF6875A5, 0xFF007A40, 0xFF006B88, 0xFF006B88, 0xFF925000, 0xFFB00070);
+    }
+
+    private static int selectionColor(Palette palette) {
+        int base = palette.background;
+        boolean dark = (0.299f * android.graphics.Color.red(base) + 0.587f * android.graphics.Color.green(base)
+                + 0.114f * android.graphics.Color.blue(base)) < 128f;
+        return dark ? blend(base, 0xFF4C8DFF, 0.34f) : blend(base, 0xFF4C8DFF, 0.22f);
     }
 
     private static int withAlpha(int color, int alpha) {

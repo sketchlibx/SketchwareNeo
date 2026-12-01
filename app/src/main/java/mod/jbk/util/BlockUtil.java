@@ -26,7 +26,7 @@ public class BlockUtil {
     public static void loadPreviewBlockVariables(ViewGroup blockArea, Rs previewBlock, String spec) {
         int id = 0;
         for (var specPart : FB.c(spec)) {
-            if (specPart.charAt(0) != '%') {
+            if (specPart == null || specPart.isEmpty() || specPart.charAt(0) != '%') {
                 continue;
             }
 
@@ -47,13 +47,22 @@ public class BlockUtil {
      */
     @Nullable
     public static Rs getVariableBlock(Context context, int id, String spec, String opCode) {
-        var type = spec.charAt(1);
+        if (context == null || spec == null || spec.length() < 2 || spec.charAt(0) != '%') return null;
+        char type = spec.charAt(1);
         return switch (type) {
-            case 'b', 'd', 's' ->
-                    new Rs(context, id, spec.substring(3), Character.toString(type), opCode);
+            case 'b', 'd', 's' -> {
+                if (spec.length() <= 3) yield null;
+                String label = spec.substring(3).trim();
+                if (label.isEmpty()) yield null;
+                yield new Rs(context, id, label, Character.toString(type), opCode);
+            }
             case 'm' -> {
-                String specLast = spec.substring(spec.lastIndexOf(".") + 1);
-                String specFirst = spec.substring(spec.indexOf(".") + 1, spec.lastIndexOf("."));
+                int firstDot = spec.indexOf('.');
+                int lastDot = spec.lastIndexOf('.');
+                if (firstDot < 2 || lastDot <= firstDot + 1 || lastDot >= spec.length() - 1) yield null;
+                String specLast = spec.substring(lastDot + 1).trim();
+                String specFirst = spec.substring(firstDot + 1, lastDot).trim();
+                if (specLast.isEmpty() || specFirst.isEmpty()) yield null;
                 yield new Rs(context, id, specLast, kq.a(specFirst), kq.b(specFirst), opCode);
             }
             default -> null;

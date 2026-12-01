@@ -75,6 +75,9 @@ public class Fx {
     }
     
     public final String generateBlock(BlockBean bean, String var2) {
+        if (bean.disabled) {
+            return bean.nextBlock >= 0 ? a(String.valueOf(bean.nextBlock), moreBlock) : "";
+        }
         ArrayList<String> params = getBlockParams(bean);
         String opcode = getBlockCode(bean, params);
         String code = opcode;

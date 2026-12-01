@@ -1,9 +1,11 @@
 package neo.sketchware.ai;
 
+import neo.sketchware.diagnostics.CrashDiagnostics;
 import android.content.Context;
 import android.text.TextUtils;
 import android.util.Pair;
 
+import com.besome.sketch.beans.EventBean;
 import com.besome.sketch.beans.ProjectFileBean;
 import com.besome.sketch.beans.ViewBean;
 import com.besome.sketch.editor.manage.view.ScreenPackageManager;
@@ -26,6 +28,7 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,16 +41,20 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
+import a.a.a.Ox;
 import a.a.a.eC;
 import a.a.a.hC;
 import a.a.a.iC;
 import a.a.a.jC;
+import a.a.a.jq;
 import a.a.a.wq;
 import a.a.a.yq;
 import mod.hey.studios.project.ProjectSettings;
 import mod.hilal.saif.android_manifest.AndroidManifestInjector;
 import pro.sketchware.managers.inject.InjectRootLayoutManager;
 import pro.sketchware.tools.ViewBeanParser;
+import pro.sketchware.utility.relativelayout.CircularDependencyDetector;
+import pro.sketchware.xml.AndroidResourceStringEscaper;
 
 /** Applies AI-generated layout and Java specifications into a real Sketchware Neo project. */
 public final class AiProjectApplier {
@@ -86,6 +93,8 @@ public final class AiProjectApplier {
         final Map<String, String> rootAttributes;
         final List<ViewBean> views;
         final Set<String> viewIds;
+        org.json.JSONArray components;
+        org.json.JSONArray events;
         PreparedScreen(String targetName, String sourceName, String layoutXml, String onCreateCode,
                        String helperMethods, String rootName, Map<String, String> rootAttributes,
                        List<ViewBean> views, Set<String> viewIds) {
@@ -105,15 +114,20 @@ public final class AiProjectApplier {
 
     /** Runs on the caller's worker thread; UI callbacks are the caller's responsibility. */
     public static Result apply(Context context, String scId, JSONObject specification, ProgressListener progress) {
+        return apply(context, scId, specification, true, progress);
+    }
+
+    public static Result apply(Context context, String scId, JSONObject specification, boolean makeLauncher,
+                               ProgressListener progress) {
         if (context == null || TextUtils.isEmpty(scId) || specification == null) {
             return new Result(false, "Project details are missing.", null);
         }
         File projectRoot;
         try {
             projectRoot = new File(wq.b(scId)).getCanonicalFile();
-            if (!projectRoot.isDirectory()) return new Result(false, "The new project's data folder could not be found.", null);
+            if (!projectRoot.isDirectory()) return new Result(false, "The project's data folder could not be found.", null);
         } catch (Exception exception) {
-            return new Result(false, "Could not resolve the new project's data folder: " + safeMessage(exception), null);
+            return new Result(false, "Could not resolve the project's data folder: " + safeMessage(exception), null);
         }
 
         ArrayList<PreparedScreen> prepared = new ArrayList<>();
@@ -125,15 +139,20 @@ public final class AiProjectApplier {
         try {
             validateResourceValues(specification.optJSONObject("values"));
             report(progress, 3, "Generating layouts and logic", "Validating each screen before changing the project");
-            Set<String> names = new HashSet<>();
+            Set<String> names = existingProjectFileNames(scId);
             for (int i = 0; i < screens.length(); i++) {
                 JSONObject screen = screens.getJSONObject(i);
                 String targetName = normalizeScreenName(screen.optString("name", "screen_" + (i + 1)), i);
-                while (!names.add(targetName.toLowerCase(Locale.ROOT))) {
-                    targetName = fitName(targetName + "_" + (i + 1));
+                String baseName = targetName;
+                int duplicateIndex = 2;
+                while (names.contains(targetName.toLowerCase(Locale.ROOT))) {
+                    String suffix = "_" + duplicateIndex++;
+                    int baseLength = Math.min(baseName.length(), 95 - suffix.length());
+                    targetName = baseName.substring(0, baseLength) + suffix;
                 }
+                names.add(targetName.toLowerCase(Locale.ROOT));
                 String sourceName = "aigen_source_" + (i + 1);
-                String xml = screen.optString("layoutXml", "").trim();
+                String xml = AiProjectGenerator.normalizeLayoutXml(screen.optString("layoutXml", ""));
                 if (xml.isEmpty() || xml.length() > 45000) throw new IllegalArgumentException("Layout for '" + targetName + "' is empty or too large.");
                 if (XML_DTD_OR_ENTITY.matcher(xml).find()) throw new IllegalArgumentException("Layout for '" + targetName + "' cannot contain a document type or entity declaration.");
                 JSONObject values = specification.optJSONObject("values");
@@ -141,7 +160,12 @@ public final class AiProjectApplier {
 
                 ViewBeanParser parser = new ViewBeanParser(xml);
                 parser.setSkipRoot(true);
-                ArrayList<ViewBean> views = parser.parse();
+                ArrayList<ViewBean> views;
+                try {
+                    views = parser.parse();
+                } catch (Exception parseException) {
+                    throw new IllegalArgumentException("Layout for '" + targetName + "' is not valid XML: " + safeMessage(parseException));
+                }
                 Pair<String, Map<String, String>> parsedRoot = parser.getRootAttributes();
                 if (parsedRoot == null || TextUtils.isEmpty(parsedRoot.first) || parsedRoot.second == null) {
                     throw new IllegalArgumentException("Layout for '" + targetName + "' does not have a supported root element.");
@@ -161,19 +185,26 @@ public final class AiProjectApplier {
                         if (!ids.add(view.id)) throw new IllegalArgumentException("Layout for '" + targetName + "' contains a duplicate view id: " + view.id);
                     }
                 }
-                String code = screen.optString("onCreateCode", "").trim();
-                String methods = screen.optString("helperMethods", "").trim();
+                String[] fragments = AiJavaFragments.normalize(screen.optString("onCreateCode", ""), screen.optString("helperMethods", ""));
+                String code = fragments[0];
+                String methods = fragments[1];
                 if (values != null) {
                     code = rewriteDeclaredJavaValueReferences(code, values);
                     methods = rewriteDeclaredJavaValueReferences(methods, values);
                 }
                 validateJavaFragment(targetName, code, methods, ids);
-                prepared.add(new PreparedScreen(targetName, sourceName, xml, code, methods, rootName,
-                        rootAttributes, views == null ? new ArrayList<>() : views, ids));
+                AiLogicInstaller.Plan logicPlan = AiLogicInstaller.plan(
+                        code, methods, ids, Collections.emptySet(), viewBindingEnabled(scId));
+                PreparedScreen preparedScreen = new PreparedScreen(targetName, sourceName, xml, code, methods, rootName,
+                        rootAttributes, views == null ? new ArrayList<>() : views, ids);
+                preparedScreen.components = screen.optJSONArray("components");
+                preparedScreen.events = screen.optJSONArray("events");
+                prepared.add(preparedScreen);
             }
 
             report(progress, 4, "Packaging native screen data", "Creating a Sketchware Neo screen package");
             String sourceTemplate = firstActivityName(scId);
+            ensureTemplateLayoutData(scId, sourceTemplate);
             File templateFile = ScreenPackageManager.createExportFile(context, scId,
                     Collections.singletonList(sourceTemplate), new ScreenPackageManager.ExportOptions(false, false));
             File packageFile = buildNativePackage(context, templateFile, sourceTemplate, prepared);
@@ -190,14 +221,17 @@ public final class AiProjectApplier {
             for (PreparedScreen screen : prepared) {
                 roots.set(screen.targetName + ".xml", new InjectRootLayoutManager.Root(screen.rootName, screen.rootAttributes));
             }
-            installJavaOverrides(context, scId, prepared);
+            String logicNote = installJavaOverrides(context, scId, prepared);
             writeGeneratedValues(projectRoot, specification, prepared);
-            AndroidManifestInjector.setLauncherActivity(scId, prepared.get(0).targetName);
-            report(progress, 6, "Checking build setup", "Saved screen data, resources, Java logic and launch activity");
+            if (makeLauncher) AndroidManifestInjector.setLauncherActivity(scId, prepared.get(0).targetName);
+            report(progress, 6, "Checking build setup", makeLauncher
+                    ? "Saved screen data, resources, Java logic and launch activity"
+                    : "Saved the new Activity and its layout in the existing project");
             try { if (packageFile.exists()) packageFile.delete(); } catch (Exception ignored) { }
             try { if (templateFile.exists()) templateFile.delete(); } catch (Exception ignored) { }
-            return new Result(true, "Created " + prepared.size() + " native screen(s). The project is ready for a real build check.", prepared.get(0).targetName);
+            return new Result(true, "Created " + prepared.size() + " native screen(s). " + logicNote + "The project is ready for a real build check.", prepared.get(0).targetName);
         } catch (Exception exception) {
+            CrashDiagnostics.record("ai_agent_create_app_activity", exception);
             return new Result(false, "Project generation stopped safely: " + safeMessage(exception), null);
         }
     }
@@ -206,10 +240,50 @@ public final class AiProjectApplier {
         if (listener != null) listener.onProgress(stage, title, detail);
     }
 
+    private static Set<String> existingProjectFileNames(String scId) throws Exception {
+        Set<String> names = new HashSet<>();
+        hC registry = jC.b(scId);
+        if (registry == null) return names;
+        if (registry.b() != null) {
+            for (ProjectFileBean bean : registry.b()) {
+                if (bean != null && !TextUtils.isEmpty(bean.fileName)) names.add(bean.fileName.toLowerCase(Locale.ROOT));
+            }
+        }
+        if (registry.c() != null) {
+            for (ProjectFileBean bean : registry.c()) {
+                if (bean != null && !TextUtils.isEmpty(bean.fileName)) names.add(bean.fileName.toLowerCase(Locale.ROOT));
+            }
+        }
+        return names;
+    }
+
+    private static void ensureTemplateLayoutData(String scId, String screenName) throws Exception {
+        hC registry = jC.b(scId);
+        ProjectFileBean screen = null;
+        if (registry != null && registry.b() != null) {
+            for (ProjectFileBean candidate : registry.b()) {
+                if (candidate != null && screenName.equals(candidate.fileName)
+                        && candidate.fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY) {
+                    screen = candidate;
+                    break;
+                }
+            }
+        }
+        if (screen == null) {
+            throw new IllegalStateException("The starter Activity could not be resolved for the native screen package.");
+        }
+        eC projectData = jC.a(scId);
+        if (projectData == null) throw new IllegalStateException("The project's native screen data could not be loaded.");
+        if (projectData.c == null) projectData.c = new HashMap<>();
+        if (!projectData.c.containsKey(screen.getXmlName())) {
+            projectData.c.put(screen.getXmlName(), new ArrayList<>());
+        }
+    }
+
     private static String firstActivityName(String scId) throws Exception {
         hC registry = jC.b(scId);
         if (registry == null || registry.b() == null || registry.b().isEmpty()) {
-            throw new IllegalStateException("The new project has no starter Activity to use as an import template.");
+            throw new IllegalStateException("The project has no starter Activity to use as an import template.");
         }
         for (ProjectFileBean bean : registry.b()) {
             if (bean != null && bean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY && "main".equals(bean.fileName)) return bean.fileName;
@@ -324,21 +398,235 @@ public final class AiProjectApplier {
         }
     }
 
-    private static void installJavaOverrides(Context context, String scId, List<PreparedScreen> screens) throws Exception {
+    public static List<String> listActivityNames(String scId) {
+        List<String> names = new ArrayList<>();
+        hC registry = jC.b(scId);
+        if (registry == null || registry.b() == null) return names;
+        for (ProjectFileBean file : registry.b()) {
+            if (file != null && file.fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY) names.add(file.fileName);
+        }
+        return names;
+    }
+
+    private static boolean viewBindingEnabled(String scId) {
+        return "true".equals(new ProjectSettings(scId).getValue(ProjectSettings.SETTING_ENABLE_VIEWBINDING, "false"));
+    }
+
+    private static ProjectFileBean findActivity(String scId, String fileName) {
+        hC registry = jC.b(scId);
+        if (registry == null || registry.b() == null || fileName == null) return null;
+        for (ProjectFileBean file : registry.b()) {
+            if (file != null && file.fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY && fileName.equals(file.fileName)) return file;
+        }
+        return null;
+    }
+
+    public static String readActivityLayout(String scId, String fileName) throws Exception {
+        ProjectFileBean bean = findActivity(scId, fileName);
+        eC data = jC.a(scId);
+        if (bean == null || data == null) throw new IllegalStateException("The Activity '" + fileName + "' could not be found in the open project.");
+        Ox generator = new Ox(new jq(), bean);
+        generator.setExcludeAppCompat(true);
+        generator.a(eC.a(data.d(bean.getXmlName())), data.h(bean.getXmlName()));
+        return generator.b();
+    }
+
+    /** Applies an AI change to an existing Activity: replaces its layout (when supplied) and appends logic as blocks. */
+    public static Result applyToActivity(Context context, String scId, String fileName, JSONObject specification) {
+        ProjectFileBean bean = findActivity(scId, fileName);
+        eC data = jC.a(scId);
+        if (bean == null || data == null) {
+            return new Result(false, "The Activity '" + fileName + "' could not be found in the open project.", null);
+        }
+        String xmlName = bean.getXmlName();
+        ArrayList<ViewBean> oldLayout = data.d(xmlName);
+        boolean layoutReplaced = false;
+        try {
+            JSONObject screen = specification.getJSONArray("screens").getJSONObject(0);
+            String[] fragments = AiJavaFragments.normalize(screen.optString("onCreateCode", ""), screen.optString("helperMethods", ""));
+            String code = fragments[0];
+            String methods = fragments[1];
+            String suppliedXml = screen.optString("layoutXml", "").trim();
+            String xml = suppliedXml.isEmpty() ? "" : AiProjectGenerator.normalizeLayoutXml(suppliedXml);
+            if (xml.isEmpty() && code.isEmpty() && methods.isEmpty()) {
+                return new Result(false, "The AI did not propose any layout or logic change for " + fileName + ".", null);
+            }
+
+            Set<String> ids = LayoutGenTask.collectViewIds(xml.isEmpty() ? readActivityLayout(scId, fileName) : xml);
+            validateJavaFragment(fileName, code, methods, ids);
+            Set<String> existingEventKeys = new HashSet<>();
+            ArrayList<EventBean> existingEvents = data.g(bean.getJavaName());
+            if (existingEvents != null) {
+                for (EventBean existingEvent : existingEvents) {
+                    if (existingEvent.eventType == EventBean.EVENT_TYPE_VIEW) {
+                        existingEventKeys.add(existingEvent.targetId + "_" + existingEvent.eventName);
+                    }
+                }
+            }
+            AiLogicInstaller.Plan plan = AiLogicInstaller.plan(code, methods, ids, existingEventKeys, viewBindingEnabled(scId));
+            boolean customJavaLogic = !plan.isComplete();
+            String customJavaReason = customJavaLogic ? plan.describeProblem() : "";
+            if (customJavaLogic && code.isEmpty() && methods.isEmpty()) {
+                return new Result(false, "The new logic for " + fileName + " cannot be added as Logic Editor blocks. " + customJavaReason, null);
+            }
+
+            ArrayList<ViewBean> newLayout = null;
+            ViewBeanParser parser = null;
+            if (!xml.isEmpty()) {
+                parser = new ViewBeanParser(xml, oldLayout);
+                parser.setSkipRoot(true);
+                try {
+                    newLayout = parser.parse();
+                } catch (Exception parseException) {
+                    throw new IllegalArgumentException("The new layout for " + fileName + " is not valid XML: " + safeMessage(parseException));
+                }
+                prepareParsedLayout(newLayout, oldLayout);
+            }
+
+            if (newLayout != null) {
+                data.c.put(xmlName, newLayout);
+                layoutReplaced = true;
+            }
+            String operationsNote = "";
+            if (AiProjectOperations.hasOperations(screen)) {
+                operationsNote = AiProjectOperations.apply(scId, bean, screen.optJSONArray("components"), screen.optJSONArray("events"), ids, viewBindingEnabled(scId));
+            }
+            String customJavaNote = "";
+            if (customJavaLogic) {
+                customJavaNote = installExistingJava(context, scId, bean, code, methods, ids);
+            }
+            AiLogicInstaller.Outcome outcome = customJavaLogic ? new AiLogicInstaller.Outcome() : AiLogicInstaller.install(scId, bean, plan);
+            if (newLayout != null) {
+                new InjectRootLayoutManager(scId).set(xmlName, InjectRootLayoutManager.toRoot(parser.getRootAttributes()));
+            }
+            data.k();
+
+            StringBuilder message = new StringBuilder("Updated ").append(fileName).append(": ");
+            if (customJavaLogic) {
+                if (newLayout != null) message.append("layout (").append(newLayout.size()).append(" views), ");
+                message.append(operationsNote).append(customJavaNote);
+                return new Result(true, message.toString().trim(), fileName);
+            }
+            if (newLayout != null) message.append("layout (").append(newLayout.size()).append(" views)");
+            if (outcome.blockCount > 0 || !outcome.variables.isEmpty()) {
+                if (newLayout != null) message.append(", ");
+                message.append("logic added to the Logic Editor (").append(outcome.blockCount).append(" blocks");
+                if (!outcome.events.isEmpty()) message.append(", events: ").append(String.join(", ", outcome.events));
+                if (!outcome.moreBlocks.isEmpty()) message.append(", More Blocks: ").append(String.join(", ", outcome.moreBlocks));
+                message.append(")");
+            }
+            message.append(".");
+            return new Result(true, message.toString(), fileName);
+        } catch (Exception exception) {
+            if (layoutReplaced && oldLayout != null) data.c.put(xmlName, oldLayout);
+            return new Result(false, "The Activity could not be updated: " + safeMessage(exception)
+                    + " Your existing Activity was left unchanged.", null);
+        }
+    }
+
+    private static void prepareParsedLayout(ArrayList<ViewBean> parsedLayout, ArrayList<ViewBean> oldLayout) {
+        for (ViewBean bean : parsedLayout) {
+            if (bean.convert != null && bean.convert.contains("ConstraintLayout")) {
+                bean.type = ViewBean.VIEW_TYPE_LAYOUT_CONSTRAINT;
+                bean.isCustomWidget = false;
+                bean.convert = "androidx.constraintlayout.widget.ConstraintLayout";
+            }
+        }
+        if (oldLayout != null) {
+            for (ViewBean newBean : parsedLayout) {
+                for (ViewBean oldBean : oldLayout) {
+                    if (newBean.id.equals(oldBean.id)) {
+                        if (oldBean.type == ViewBean.VIEW_TYPE_LAYOUT_CONSTRAINT
+                                || (oldBean.convert != null && oldBean.convert.contains("ConstraintLayout"))) {
+                            newBean.type = ViewBean.VIEW_TYPE_LAYOUT_CONSTRAINT;
+                            newBean.convert = "androidx.constraintlayout.widget.ConstraintLayout";
+                            newBean.isCustomWidget = false;
+                            newBean.customView = oldBean.customView;
+                        } else if (newBean.type == 0 || newBean.type == 14) {
+                            newBean.type = oldBean.type;
+                            newBean.clearClassInfo();
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        for (ViewBean child : parsedLayout) {
+            if (!"root".equals(child.parent)) {
+                for (ViewBean parent : parsedLayout) {
+                    if (child.parent.equals(parent.id)) {
+                        child.parentType = parent.type;
+                        break;
+                    }
+                }
+            }
+            child.parentClassInfo = null;
+        }
+        for (ViewBean viewBean : parsedLayout) {
+            if (viewBean.parentAttributes == null) continue;
+            CircularDependencyDetector detector = new CircularDependencyDetector(parsedLayout, viewBean);
+            for (String attribute : viewBean.parentAttributes.keySet()) {
+                if (!detector.isLegalAttribute(viewBean.parentAttributes.get(attribute), attribute)) {
+                    throw new IllegalArgumentException("Circular layout dependency found in \"" + viewBean.name + "\".");
+                }
+            }
+        }
+    }
+
+    private static String installExistingJava(Context context, String scId, ProjectFileBean bean, String onCreateCode,
+                                              String helperMethods, Set<String> viewIds) throws Exception {
         File root = new File(wq.b(scId)).getCanonicalFile();
         File customJavaDir = new File(root, "custom_java");
+        hC registry = jC.b(scId);
+        eC data = jC.a(scId);
+        iC libraries = jC.c(scId);
+        if (registry == null || data == null || libraries == null) throw new IllegalStateException("The project registry could not be loaded.");
         if (!customJavaDir.isDirectory() && !customJavaDir.mkdirs() && !customJavaDir.isDirectory()) {
             throw new IllegalStateException("Cannot create the project's custom Java folder.");
         }
+        File target = new File(customJavaDir, bean.getJavaName()).getCanonicalFile();
+        if (!isInside(target, customJavaDir.getCanonicalFile())) throw new IllegalStateException("Generated Java path escaped the project folder.");
+        boolean viewBinding = viewBindingEnabled(scId);
+        String onCreate = AiLogicInstaller.normalizeViewReferences(onCreateCode, viewBinding, viewIds);
+        String helpers = AiLogicInstaller.normalizeViewReferences(helperMethods, viewBinding, viewIds);
+        boolean existing = target.isFile();
+        String source = existing
+                ? new String(java.nio.file.Files.readAllBytes(target.toPath()), java.nio.charset.StandardCharsets.UTF_8)
+                : new yq(context, scId).getFileSrc(bean.getJavaName(), registry, data, libraries);
+        if (TextUtils.isEmpty(source)) throw new IllegalStateException("Could not read or generate the Java class for '" + bean.fileName + "'.");
+        Matcher declared = Pattern.compile("(?:public|private|protected)?\\s*(?:static\\s+)?(?:final\\s+)?[\\w<>\\[\\],.?]+\\s+(\\w+)\\s*\\([^)]*\\)\\s*(?:throws[^{]+)?\\{").matcher(helpers);
+        while (declared.find()) {
+            String name = declared.group(1);
+            if (!name.equals("if") && !name.equals("for") && !name.equals("while") && !name.equals("switch")
+                    && Pattern.compile("\\b" + Pattern.quote(name) + "\\s*\\([^)]*\\)\\s*(?:throws[^{]+)?\\{").matcher(source).find()) {
+                throw new IllegalArgumentException("The class already declares a method named '" + name + "'. Ask the AI to edit that method instead of adding it again.");
+            }
+        }
+        String rewritten = injectJava(source, bean.getXmlName(), onCreate, helpers);
+        writeAtomic(target, rewritten);
+        ProjectSettings settings = new ProjectSettings(scId);
+        boolean wasEnabled = "true".equals(settings.getValue(ProjectSettings.SETTING_ENABLE_CUSTOM_JAVA, "false"));
+        settings.setValue(ProjectSettings.SETTING_ENABLE_CUSTOM_JAVA, "true");
+        return "logic was saved as Custom Java in custom_java/" + bean.getJavaName()
+                + (wasEnabled ? "." : " and Custom Java was enabled for this project, because this logic cannot be shown as Logic Editor blocks.");
+    }
+
+    private static String installJavaOverrides(Context context, String scId, List<PreparedScreen> screens) throws Exception {
+        File root = new File(wq.b(scId)).getCanonicalFile();
+        File customJavaDir = new File(root, "custom_java");
         hC registry = jC.b(scId);
         eC data = jC.a(scId);
         iC libraries = jC.c(scId);
         if (registry == null || data == null || libraries == null) throw new IllegalStateException("The imported screen registry could not be loaded.");
         yq sourceGenerator = new yq(context, scId);
         boolean anyOverride = false;
+        ProjectSettings settings = new ProjectSettings(scId);
+        boolean customJavaEnabled = "true".equals(settings.getValue(ProjectSettings.SETTING_ENABLE_CUSTOM_JAVA, "false"));
+        StringBuilder note = new StringBuilder();
 
         for (PreparedScreen screen : screens) {
-            if (screen.onCreateCode.isEmpty() && screen.helperMethods.isEmpty()) continue;
+            boolean hasOperations = (screen.components != null && screen.components.length() > 0) || (screen.events != null && screen.events.length() > 0);
+            if (screen.onCreateCode.isEmpty() && screen.helperMethods.isEmpty() && !hasOperations) continue;
             ProjectFileBean bean = registry.a(ProjectFileBean.getActivityName(screen.targetName));
             if (bean == null) {
                 for (ProjectFileBean candidate : registry.b()) {
@@ -346,15 +634,42 @@ public final class AiProjectApplier {
                 }
             }
             if (bean == null) throw new IllegalStateException("Could not resolve the imported screen '" + screen.targetName + "' for Java logic.");
+            if (hasOperations) {
+                String done = AiProjectOperations.apply(scId, bean, screen.components, screen.events, screen.viewIds, viewBindingEnabled(scId));
+                if (!done.isEmpty()) note.append("Added ").append(done.replaceAll(", $", "")).append(" to ").append(screen.targetName).append(". ");
+            }
+            if (screen.onCreateCode.isEmpty() && screen.helperMethods.isEmpty()) continue;
+            if (!customJavaEnabled) {
+                AiLogicInstaller.Plan plan = AiLogicInstaller.plan(screen.onCreateCode, screen.helperMethods,
+                        screen.viewIds, new HashSet<>(), viewBindingEnabled(scId));
+                if (plan.isComplete()) {
+                    AiLogicInstaller.Outcome outcome = AiLogicInstaller.install(scId, bean, plan);
+                    note.append("Logic for ").append(screen.targetName).append(" was added to the Logic Editor (")
+                            .append(outcome.blockCount).append(" blocks");
+                    if (!outcome.events.isEmpty()) note.append(", events: ").append(String.join(", ", outcome.events));
+                    if (!outcome.moreBlocks.isEmpty()) note.append(", More Blocks: ").append(String.join(", ", outcome.moreBlocks));
+                    note.append("). ");
+                    continue;
+                }
+                note.append("Logic for ").append(screen.targetName).append(" is stored as Custom Java because ")
+                        .append(plan.describeProblem()).append(" ");
+            }
             String source = sourceGenerator.getFileSrc(bean.getJavaName(), registry, data, libraries);
             if (TextUtils.isEmpty(source)) throw new IllegalStateException("Could not generate the base Java class for '" + screen.targetName + "'.");
-            String rewritten = injectJava(source, bean.getXmlName(), screen.onCreateCode, screen.helperMethods);
+            boolean viewBinding = viewBindingEnabled(scId);
+            String rewritten = injectJava(source, bean.getXmlName(),
+                    AiLogicInstaller.normalizeViewReferences(screen.onCreateCode, viewBinding, screen.viewIds),
+                    AiLogicInstaller.normalizeViewReferences(screen.helperMethods, viewBinding, screen.viewIds));
+            if (!customJavaDir.isDirectory() && !customJavaDir.mkdirs() && !customJavaDir.isDirectory()) {
+                throw new IllegalStateException("Cannot create the project's custom Java folder.");
+            }
             File target = new File(customJavaDir, bean.getJavaName()).getCanonicalFile();
             if (!isInside(target, customJavaDir.getCanonicalFile())) throw new IllegalStateException("Generated Java path escaped the project folder.");
             writeAtomic(target, rewritten);
             anyOverride = true;
         }
-        if (anyOverride) new ProjectSettings(scId).setValue(ProjectSettings.SETTING_ENABLE_CUSTOM_JAVA, "true");
+        if (anyOverride) settings.setValue(ProjectSettings.SETTING_ENABLE_CUSTOM_JAVA, "true");
+        return note.length() == 0 ? "" : note.toString().trim() + " ";
     }
 
     private static String injectJava(String source, String layoutName, String onCreateCode, String helperMethods) {
@@ -367,18 +682,20 @@ public final class AiProjectApplier {
             if (!contentViewMatcher.find()) throw new IllegalArgumentException("Could not find the generated setContentView call; no custom Java was saved.");
             String statement = contentViewMatcher.group();
             int insertAt = contentViewMatcher.end();
-            rewritten = rewritten.substring(0, insertAt) + "\n        // AI-generated project logic\n        " + onCreateCode + "\n        " + rewritten.substring(insertAt);
+            rewritten = rewritten.substring(0, insertAt) + "\n        " + onCreateCode + "\n        " + rewritten.substring(insertAt);
         }
         if (!TextUtils.isEmpty(helperMethods)) {
             int end = rewritten.lastIndexOf('}');
             if (end < 0) throw new IllegalArgumentException("The generated Activity class has no closing brace.");
-            rewritten = rewritten.substring(0, end) + "\n\n    // AI-generated helper methods\n    " + helperMethods + "\n" + rewritten.substring(end);
+            rewritten = rewritten.substring(0, end) + "\n\n    " + helperMethods + "\n" + rewritten.substring(end);
         }
         rewritten = addImport(rewritten, "android.content.*");
         rewritten = addImport(rewritten, "android.graphics.*");
         rewritten = addImport(rewritten, "android.view.*");
         rewritten = addImport(rewritten, "android.widget.*");
         rewritten = addImport(rewritten, "java.util.*");
+        rewritten = addImport(rewritten, "java.text.DecimalFormat");
+        rewritten = addImport(rewritten, "java.text.DecimalFormatSymbols");
         return rewritten;
     }
 
@@ -552,8 +869,7 @@ public final class AiProjectApplier {
     }
 
     private static String escapeXml(String value) {
-        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                .replace("\"", "&quot;").replace("'", "&apos;");
+        return AndroidResourceStringEscaper.escapeXmlText(value);
     }
 
     private static void writeAtomic(File target, String content) throws Exception {

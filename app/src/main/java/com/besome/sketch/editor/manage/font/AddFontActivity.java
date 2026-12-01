@@ -10,6 +10,11 @@ import android.util.Log;
 import android.view.View;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+
 import com.besome.sketch.beans.ProjectResourceBean;
 import com.besome.sketch.lib.base.BaseDialogActivity;
 
@@ -34,7 +39,9 @@ public class AddFontActivity extends BaseDialogActivity implements View.OnClickL
     private boolean validFontPicked;
     private boolean fromCollectionPage;
     private String sc_id;
+    private String dirPath;
     private FontNameValidator fontNameValidator;
+    private ProjectResourceBean editingResource;
 
     private ManageFontAddBinding binding;
 
@@ -49,6 +56,7 @@ public class AddFontActivity extends BaseDialogActivity implements View.OnClickL
 
         Intent intent = getIntent();
         sc_id = intent.getStringExtra("sc_id");
+        dirPath = intent.getStringExtra("dir_path");
         if (intent.getBooleanExtra("add_to_collection", false)) {
             fromCollectionPage = true;
             binding.addToCollectionCheckbox.setChecked(true);
@@ -62,8 +70,10 @@ public class AddFontActivity extends BaseDialogActivity implements View.OnClickL
         fontNameValidator = new FontNameValidator(this, binding.tiInput, uq.b, intent.getStringArrayListExtra("font_names"));
         if (intent.getIntExtra("request_code", -1) == 272) {
             e(Helper.getResString(R.string.design_manager_font_title_edit_font));
-            binding.edInput.setText(((ProjectResourceBean) intent.getParcelableExtra("resource_bean")).resName);
+            editingResource = intent.getParcelableExtra("resource_bean");
+            binding.edInput.setText(editingResource.resName);
             binding.addToCollectionCheckbox.setEnabled(false);
+            loadEditingFont(editingResource);
         }
         addBasicTextChangedListener(binding.edInput, str -> {
             binding.buttonsHolder.animate().translationY(binding.tiInput.getError() != null ? 40 : 0);
@@ -78,10 +88,62 @@ public class AddFontActivity extends BaseDialogActivity implements View.OnClickL
         });
     }
 
+    private void loadEditingFont(ProjectResourceBean resource) {
+        if (resource == null) return;
+        String path;
+        if (resource.isNew) {
+            path = resource.resFullName;
+        } else {
+            path = (dirPath == null ? "" : dirPath + File.separator) + resource.resFullName;
+            File file = new File(path);
+            if (!file.isFile()) {
+                int dot = resource.resFullName == null ? -1 : resource.resFullName.lastIndexOf('.');
+                String extension = dot >= 0 ? resource.resFullName.substring(dot) : ".ttf";
+                path = (dirPath == null ? "" : dirPath + File.separator) + resource.resName + extension;
+            }
+        }
+        File file = new File(path);
+        if (!file.isFile()) {
+            SketchwareUtil.toastError("The existing font file could not be found.");
+            return;
+        }
+        try {
+            Typeface typeface = Typeface.createFromFile(file);
+            fontUri = Uri.fromFile(file);
+            validFontPicked = true;
+            binding.fontPreviewView.setVisibility(View.VISIBLE);
+            binding.fontPreviewTxt.setTypeface(typeface);
+        } catch (Exception error) {
+            validFontPicked = false;
+            binding.fontPreviewView.setVisibility(View.GONE);
+            SketchwareUtil.toastError("Could not load the existing font: " + error.getMessage());
+        }
+    }
+
     private void saveFont() {
         if (isFontValid(fontNameValidator)) {
-            String fontName = Helper.getText(binding.edInput);
+            String fontName = Helper.getText(binding.edInput).trim();
             String pickedFontFilePath = fontUri.getPath();
+            if (editingResource != null) {
+                try {
+                    File source = new File(pickedFontFilePath);
+                    String sourceName = source.getName();
+                    int extensionStart = sourceName.lastIndexOf('.');
+                    String extension = extensionStart >= 0 ? sourceName.substring(extensionStart) : ".ttf";
+                    File temporary = File.createTempFile("font_edit_", extension, getCacheDir());
+                    try (FileInputStream input = new FileInputStream(source);
+                         FileOutputStream output = new FileOutputStream(temporary)) {
+                        byte[] buffer = new byte[8192];
+                        int count;
+                        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                        output.flush();
+                    }
+                    pickedFontFilePath = temporary.getAbsolutePath();
+                } catch (IOException error) {
+                    SketchwareUtil.toastError("Could not prepare the edited font: " + error.getMessage());
+                    return;
+                }
+            }
             ProjectResourceBean resourceBean = new ProjectResourceBean(ProjectResourceBean.PROJECT_RES_TYPE_FILE, fontName, pickedFontFilePath);
             resourceBean.savedPos = 1;
             resourceBean.isNew = true;
@@ -143,7 +205,9 @@ public class AddFontActivity extends BaseDialogActivity implements View.OnClickL
                     binding.edInput.requestFocus();
                     binding.fontPreviewView.setVisibility(View.VISIBLE);
                     binding.fontPreviewTxt.setTypeface(typeface);
-                    binding.edInput.setText(extractedFontName);
+                    if (editingResource == null || Helper.getText(binding.edInput).isEmpty()) {
+                        binding.edInput.setText(extractedFontName);
+                    }
                 } catch (Exception e) {
                     e.printStackTrace();
                     validFontPicked = false;

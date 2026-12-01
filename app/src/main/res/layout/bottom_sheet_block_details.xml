@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/block_details_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
+    android:layout_height="wrap_content"
     android:background="?attr/colorSurface"
     android:orientation="vertical">
 
@@ -15,8 +15,7 @@
     <androidx.core.widget.NestedScrollView
         android:id="@+id/block_details_scroll"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_height="wrap_content"
         android:clipToPadding="false"
         android:fillViewport="false"
         android:overScrollMode="ifContentScrolls">

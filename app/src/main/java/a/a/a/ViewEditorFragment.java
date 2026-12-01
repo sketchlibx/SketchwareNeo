@@ -744,6 +744,26 @@ public class ViewEditorFragment extends qA {
         if (viewEditor != null) viewEditor.setPreviewDeviceSettings(widthDp, heightDp, phoneFrame);
     }
 
+    public void adjustPreviewZoom(float multiplier) {
+        if (viewEditor != null) viewEditor.adjustPreviewZoom(multiplier);
+    }
+
+    public void resetPreviewZoom() {
+        if (viewEditor != null) viewEditor.resetPreviewZoom();
+    }
+
+    public int stepPreviewZoom(float delta) {
+        return viewEditor != null ? viewEditor.stepPreviewZoom(delta) : 100;
+    }
+
+    public void setPreviewZoomPercent(int percent) {
+        if (viewEditor != null) viewEditor.setPreviewZoomPercent(percent);
+    }
+
+    public int getPreviewZoomPercent() {
+        return viewEditor != null ? viewEditor.getPreviewZoomPercent() : 100;
+    }
+
     public void setPreviewFullscreen(boolean fullscreen) {
         if (viewEditor != null) viewEditor.setPreviewFullscreen(fullscreen);
         if (fullscreen) {

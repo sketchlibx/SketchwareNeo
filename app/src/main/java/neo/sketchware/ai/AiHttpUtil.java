@@ -11,6 +11,7 @@ import java.io.OutputStream;
 import java.net.ConnectException;
 import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
+import java.net.SocketException;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -19,12 +20,17 @@ import java.util.Map;
 /** Shared, bounded HTTP and response handling for every remote/local HTTP provider. */
 public final class AiHttpUtil {
     private static final int CONNECT_TIMEOUT_MS = 15000;
-    private static final int READ_TIMEOUT_MS = 45000;
-    private static final int MAX_RESPONSE_CHARS = 128 * 1024;
+    private static final int READ_TIMEOUT_MS = 180000;
+    private static final int MAX_RESPONSE_CHARS = 2 * 1024 * 1024;
 
     private AiHttpUtil() {}
 
     public static String post(String urlString, Map<String, String> headers, String jsonBody) throws IOException {
+        return post(urlString, headers, jsonBody, READ_TIMEOUT_MS);
+    }
+
+    public static String post(String urlString, Map<String, String> headers, String jsonBody,
+                              int readTimeoutMs) throws IOException {
         if (urlString == null || urlString.trim().isEmpty()) throw new IOException("AI endpoint URL is empty.");
         HttpURLConnection connection = (HttpURLConnection) new URL(urlString).openConnection();
         try {
@@ -32,7 +38,7 @@ public final class AiHttpUtil {
             connection.setDoOutput(true);
             connection.setUseCaches(false);
             connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            connection.setReadTimeout(READ_TIMEOUT_MS);
+            connection.setReadTimeout(Math.max(READ_TIMEOUT_MS, readTimeoutMs));
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             connection.setRequestProperty("Accept", "application/json");
             if (headers != null) {
@@ -64,6 +70,39 @@ public final class AiHttpUtil {
             throw new IOException("The AI request timed out. Try a shorter prompt, reduce the output token limit, or check whether the local model server is still loading.", e);
         } catch (ConnectException e) {
             throw new IOException("Could not connect to the AI endpoint. Check your internet connection, endpoint URL, and whether a local server is running.", e);
+        } catch (SocketException e) {
+            throw new IOException("The AI endpoint connection was interrupted, often when the app moved to the background or the network changed. Reopen the app and retry the request.", e);
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    public static String get(String urlString, Map<String, String> headers) throws IOException {
+        if (urlString == null || urlString.trim().isEmpty()) throw new IOException("AI endpoint URL is empty.");
+        HttpURLConnection connection = (HttpURLConnection) new URL(urlString).openConnection();
+        try {
+            connection.setRequestMethod("GET");
+            connection.setUseCaches(false);
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
+            connection.setRequestProperty("Accept", "application/json");
+            if (headers != null) {
+                for (Map.Entry<String, String> entry : headers.entrySet()) {
+                    if (entry.getKey() != null && entry.getValue() != null) connection.setRequestProperty(entry.getKey(), entry.getValue());
+                }
+            }
+            int statusCode = connection.getResponseCode();
+            InputStream stream = statusCode >= 200 && statusCode < 300 ? connection.getInputStream() : connection.getErrorStream();
+            String body = readStream(stream, MAX_RESPONSE_CHARS);
+            if (statusCode < 200 || statusCode >= 300) {
+                throw new IOException(formatHttpError(statusCode, body, connection.getHeaderField("Retry-After")));
+            }
+            if (body.trim().isEmpty()) throw new IOException("The local AI server returned an empty model-list response.");
+            return body;
+        } catch (SocketTimeoutException e) {
+            throw new IOException("The local AI server timed out while listing models.", e);
+        } catch (ConnectException e) {
+            throw new IOException("Could not connect to the local AI server. Check the endpoint and make sure the inference server is running.", e);
         } finally {
             connection.disconnect();
         }
@@ -78,6 +117,12 @@ public final class AiHttpUtil {
                 || message.startsWith("The selected model") || message.startsWith("The AI endpoint")) return message;
         if (error instanceof SocketTimeoutException) return "The " + providerName + " request timed out. Try a shorter prompt or a lower output token limit.";
         if (error instanceof ConnectException) return "Could not connect to " + providerName + ". Check network access and the endpoint URL.";
+        String lowerMessage = message.toLowerCase(java.util.Locale.ROOT);
+        if (error instanceof SocketException || lowerMessage.contains("software caused connection abort")
+                || lowerMessage.contains("connection abort") || lowerMessage.contains("connection reset")
+                || lowerMessage.contains("broken pipe")) {
+            return "The " + providerName + " connection was interrupted. This can happen when Android pauses background network activity or the network changes. Reopen the app and retry the request.";
+        }
         if (message.startsWith("HTTP ")) return message;
         return providerName + " request failed: " + truncate(message, 700);
     }
@@ -105,9 +150,11 @@ public final class AiHttpUtil {
                 }
             }
             String result = text.toString().trim();
+            String finish = choice == null ? "" : choice.optString("finish_reason", "");
+            if ("length".equals(finish)) {
+                throw new IOException("The " + providerName + " output reached its token limit and may be incomplete. Increase the output token limit or request a smaller result.");
+            }
             if (result.isEmpty()) {
-                String finish = choice == null ? "" : choice.optString("finish_reason", "");
-                if ("length".equals(finish)) throw new IOException("The " + providerName + " output reached its token limit. Increase the output token limit or ask for a smaller result.");
                 throw new IOException("The " + providerName + " response contained no readable text. Check model compatibility and request settings.");
             }
             return result;
@@ -179,11 +226,11 @@ public final class AiHttpUtil {
                 }
             }
             String value = result.toString().trim();
-            if (value.isEmpty()) {
-                String finishReason = candidate == null ? "" : candidate.optString("finishReason", "");
-                if ("MAX_TOKENS".equals(finishReason)) throw new IOException("Gemini reached the output token limit. Increase max output tokens or request a smaller result.");
-                throw new IOException("Gemini returned no readable text. Check model access and safety feedback.");
+            String finishReason = candidate == null ? "" : candidate.optString("finishReason", "");
+            if ("MAX_TOKENS".equals(finishReason)) {
+                throw new IOException("Gemini stopped at its output-token limit. Reduce the screen or response size, or choose a model/account tier with a higher output allowance. The partial response was not used because it may be incomplete.");
             }
+            if (value.isEmpty()) throw new IOException("Gemini returned no readable text. Check model access and safety feedback.");
             return value;
         } catch (org.json.JSONException e) {
             throw new IOException("Gemini returned an unrecognized response format.", e);
@@ -208,7 +255,7 @@ public final class AiHttpUtil {
             case 413: guidance = "The request is too large. Shorten the prompt or attach less code/log output."; break;
             case 429:
                 if (lower.contains("quota") || lower.contains("resource_exhausted") || lower.contains("per_day") || lower.contains("daily")) {
-                    guidance = "Provider quota/rate limit reached. Free-tier limits can apply per minute and per day; wait until the limit resets or use a smaller request/model that your account supports. No automatic retry was made.";
+                    guidance = "Provider quota exhausted. Limits can apply separately to requests per minute, input tokens per minute, daily requests, or account spend, depending on the model and project tier. Check the provider usage/quota page; reducing prompt size can help token limits but cannot bypass a daily quota or billing cap. No automatic retry was made.";
                 } else {
                     guidance = "Provider is rate-limiting requests. Wait 30–60 seconds, then retry; avoid running several AI generations at once.";
                 }

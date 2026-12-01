@@ -1,5 +1,5 @@
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <!--  properties  -->
     <string-array name="property_convert_options">
         <item>LinearLayout</item>
         <item>FrameLayout</item>
@@ -9,24 +9,20 @@
         <item>GridLayout</item>
         <item>androidx.coordinatorlayout.widget.CoordinatorLayout</item>
         <item>Space</item>
-
         <item>HorizontalScrollView</item>
         <item>ScrollView</item>
         <item>androidx.core.widget.NestedScrollView</item>
         <item>androidx.recyclerview.widget.RecyclerView</item>
-
         <item>ListView</item>
         <item>GridView</item>
         <item>ExpandableListView</item>
         <item>androidx.viewpager2.widget.ViewPager2</item>
-
         <item>Button</item>
         <item>com.google.android.material.button.MaterialButton</item>
         <item>ImageButton</item>
         <item>ToggleButton</item>
         <item>CompoundButton</item>
         <item>androidx.appcompat.widget.AppCompatButton</item>
-
         <item>TextView</item>
         <item>EditText</item>
         <item>com.google.android.material.textfield.TextInputLayout</item>
@@ -34,39 +30,40 @@
         <item>AutoCompleteTextView</item>
         <item>androidx.appcompat.widget.AppCompatTextView</item>
         <item>androidx.appcompat.widget.AppCompatEditText</item>
-
         <item>VideoView</item>
         <item>android.webkit.WebView</item>
         <item>androidx.media.widget.VideoView</item>
         <item>android.webkit.WebViewClient</item>
         <item>android.webkit.WebChromeClient</item>
-
         <item>ProgressBar</item>
         <item>SeekBar</item>
         <item>HorizontalScrollBar</item>
         <item>VerticalSeekBar</item>
         <item>IndeterminateProgressBar</item>
-
         <item>CheckBox</item>
         <item>RadioButton</item>
         <item>androidx.appcompat.widget.AppCompatCheckBox</item>
         <item>androidx.appcompat.widget.AppCompatRadioButton</item>
-
         <item>com.google.android.material.tabs.TabLayout</item>
         <item>androidx.viewpager.widget.ViewPager</item>
         <item>androidx.viewpager2.widget.ViewPager2</item>
         <item>androidx.fragment.app.FragmentPagerAdapter</item>
         <item>androidx.fragment.app.FragmentStatePagerAdapter</item>
         <item>com.google.android.material.tabs.TabLayoutMediator</item>
-
         <item>com.google.android.material.bottomnavigation.BottomNavigationView</item>
         <item>com.google.android.material.bottomnavigation.BottomNavigationView.OnNavigationItemSelectedListener</item>
-
         <item>androidx.cardview.widget.CardView</item>
         <item>com.google.android.material.card.MaterialCardView</item>
-
         <item>androidx.swiperefreshlayout.widget.SwipeRefreshLayout</item>
         <item>com.google.android.material.progressindicator.CircularProgressIndicator</item>
         <item>com.google.android.material.progressindicator.LinearProgressIndicator</item>
+    </string-array>
+    <string-array name="ai_ideas">
+        <item>Create a complete notes app</item>
+        <item>Build a to-do list that remembers my tasks</item>
+        <item>Make a tip calculator that splits the bill</item>
+        <item>Make a BMI calculator with history</item>
+        <item>Build a stopwatch with lap times</item>
+        <item>Build an expense tracker with a monthly total</item>
     </string-array>
 </resources>

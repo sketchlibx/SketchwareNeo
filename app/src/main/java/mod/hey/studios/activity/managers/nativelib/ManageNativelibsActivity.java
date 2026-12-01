@@ -59,6 +59,7 @@ public class ManageNativelibsActivity extends BaseAppCompatActivity implements V
         super.onCreate(savedInstanceState);
         binding = ManageFileBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        binding.filesListRecyclerView.setItemAnimator(null);
 
         if (getIntent().hasExtra("sc_id")) numProj = getIntent().getStringExtra("sc_id");
 

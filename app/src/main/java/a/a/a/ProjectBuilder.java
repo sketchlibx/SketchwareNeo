@@ -1,10 +1,10 @@
 package a.a.a;
 
-import static android.system.OsConstants.S_IRUSR;
-import static android.system.OsConstants.S_IWUSR;
-import static android.system.OsConstants.S_IXUSR;
 
 import android.content.Context;
+import android.app.ActivityManager;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
@@ -13,7 +13,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.StrictMode;
 import android.os.SystemClock;
-import android.system.Os;
 import android.text.TextUtils;
 import android.text.format.Formatter;
 import android.util.Log;
@@ -38,28 +37,32 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.RandomAccessFile;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.StandardCopyOption;
 import java.util.UUID;
 import java.lang.reflect.Method;
 import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -89,6 +92,9 @@ import mod.pranav.build.JarBuilder;
 import mod.pranav.build.R8Service;
 import mod.pranav.viewbinding.ViewBindingBuilder;
 import pro.sketchware.SketchApplication;
+import neo.sketchware.plugin.PluginManager;
+import neo.sketchware.buildtools.AndroidSdkPlatformManager;
+import neo.sketchware.buildtools.Aapt2BinaryManager;
 import pro.sketchware.util.library.BuiltInLibraryManager;
 import pro.sketchware.utility.FilePathUtil;
 import pro.sketchware.compiler.EclipseCompilerBridge;
@@ -144,7 +150,7 @@ public class ProjectBuilder {
             LogUtil.e(TAG, "Somehow failed to get package info about us!", e);
         }
 
-        aapt2Binary = new File(context.getCacheDir(), "aapt2");
+        aapt2Binary = Aapt2BinaryManager.getDestination(context);
         build_settings = new BuildSettings(yqVar.sc_id);
         this.context = context;
         yq = yqVar;
@@ -156,15 +162,39 @@ public class ProjectBuilder {
 
         int compileSdk = settings.getCompileSdkVersion();
         File defaultAndroidJar = new File(BuiltInLibraries.EXTRACTED_COMPILE_ASSETS_PATH, "android.jar");
-        File compileSdkJar = new File(BuiltInLibraries.EXTRACTED_COMPILE_ASSETS_PATH, "android-" + compileSdk + ".jar");
+        File compileSdkJar = AndroidSdkPlatformManager.getPlatformJar(compileSdk);
 
-        if (compileSdkJar.exists()) {
-            androidJarPath = build_settings.getValue(BuildSettings.SETTING_ANDROID_JAR_PATH, compileSdkJar.getAbsolutePath());
-            LogUtil.d(TAG, "Using custom Compile SDK android.jar: " + androidJarPath);
+        String savedAndroidJarPath = build_settings.getValue(BuildSettings.SETTING_ANDROID_JAR_PATH, "");
+        File savedAndroidJar = savedAndroidJarPath.isEmpty() ? null : new File(savedAndroidJarPath);
+        boolean savedPathIsPlatformJar = savedAndroidJar != null
+                && savedAndroidJar.getName().matches("android-\\d+\\.jar");
+        boolean savedCustomJar = savedAndroidJar != null
+                && !savedAndroidJar.getAbsolutePath().equals(defaultAndroidJar.getAbsolutePath())
+                && !savedPathIsPlatformJar;
+
+        if (savedCustomJar && savedAndroidJar.isFile()) {
+            if (!AndroidSdkPlatformManager.isValidPlatformJar(savedAndroidJar)) {
+                throw new IllegalStateException("The custom Android SDK include JAR is invalid: "
+                        + savedAndroidJar.getAbsolutePath() + ". Select a valid android.jar in Build Settings.");
+            }
+            androidJarPath = savedAndroidJar.getAbsolutePath();
+        } else if (compileSdkJar.isFile()) {
+            if (!AndroidSdkPlatformManager.isValidPlatformJar(compileSdkJar)) {
+                throw new IllegalStateException("Android SDK API " + compileSdk + " is installed but android.jar is invalid. Reinstall it from Build Tools.");
+            }
+            androidJarPath = compileSdkJar.getAbsolutePath();
+        } else if (compileSdk >= 36) {
+            androidJarPath = compileSdkJar.getAbsolutePath();
+        } else if (defaultAndroidJar.isFile()) {
+            androidJarPath = defaultAndroidJar.getAbsolutePath();
         } else {
-            androidJarPath = build_settings.getValue(BuildSettings.SETTING_ANDROID_JAR_PATH, defaultAndroidJar.getAbsolutePath());
-            LogUtil.d(TAG, "Custom Compile SDK JAR not found. Falling back to default: " + androidJarPath);
+            androidJarPath = compileSdkJar.getAbsolutePath();
         }
+
+        if (!savedCustomJar) {
+            build_settings.setValue(BuildSettings.SETTING_ANDROID_JAR_PATH, androidJarPath);
+        }
+        LogUtil.d(TAG, "Selected Android SDK include JAR: " + androidJarPath);
     }
 
     public ProjectBuilder(BuildProgressReceiver buildAsyncTask, Context context, yq yqVar) {
@@ -180,34 +210,60 @@ public class ProjectBuilder {
     }
 
     public static boolean hasFileChanged(String fileInAssets, String targetFile) {
-        long length;
-        File compareToFile = new File(targetFile);
+        File destination = new File(targetFile);
         oB fileUtil = new oB();
-        long lengthOfFileInAssets = fileUtil.a(SketchApplication.getContext(), fileInAssets);
-        if (compareToFile.exists()) {
-            length = compareToFile.length();
-        } else {
-            length = 0;
+        boolean changed = !destination.isFile();
+        if (!changed) {
+            try {
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                byte[] assetDigest;
+                byte[] fileDigest;
+                try (InputStream input = SketchApplication.getContext().getAssets().open(fileInAssets)) {
+                    assetDigest = digestStream(digest, input);
+                }
+                digest.reset();
+                try (InputStream input = new FileInputStream(destination)) {
+                    fileDigest = digestStream(digest, input);
+                }
+                changed = !Arrays.equals(assetDigest, fileDigest);
+            } catch (Exception error) {
+                changed = true;
+                LogUtil.e(TAG, "Could not verify bundled asset " + fileInAssets + "; replacing the cached copy.", error);
+            }
         }
-        if (lengthOfFileInAssets == length) {
-            return false;
-        }
-        fileUtil.a(compareToFile);
+        if (!changed) return false;
+        fileUtil.a(destination);
         fileUtil.a(SketchApplication.getContext(), fileInAssets, targetFile);
         return true;
     }
 
+    private static byte[] digestStream(MessageDigest digest, InputStream input) throws IOException {
+        byte[] buffer = new byte[65536];
+        int count;
+        while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        return digest.digest();
+    }
+
     public void compileResources() throws Exception {
-        neo.sketchware.plugin.PluginManager.notifyBuildStarted(yq.sc_id);
+        PluginManager.notifyBuildStarted(yq.sc_id);
 
         timestampResourceCompilationStarted = System.currentTimeMillis();
-        ResourceCompiler compiler = new ResourceCompiler(
-                this,
-                aapt2Binary,
-                buildAppBundle,
-                progressReceiver);
-        compiler.compile();
-        LogUtil.d(TAG, "Compiling resources took " + (System.currentTimeMillis() - timestampResourceCompilationStarted) + " ms");
+        File platformJar = new File(androidJarPath);
+        AndroidSdkPlatformManager.beginPlatformUse(platformJar);
+        Aapt2BinaryManager.beginBuildUse();
+        try {
+            ResourceCompiler compiler = new ResourceCompiler(
+                    this,
+                    aapt2Binary,
+                    buildAppBundle,
+                    progressReceiver);
+            compiler.compile();
+            LogUtil.d(TAG, "Compiling resources took "
+                    + (System.currentTimeMillis() - timestampResourceCompilationStarted) + " ms");
+        } finally {
+            Aapt2BinaryManager.endBuildUse();
+            AndroidSdkPlatformManager.endPlatformUse(platformJar);
+        }
     }
 
     public void generateViewBinding() throws IOException, SAXException {
@@ -614,6 +670,16 @@ public class ProjectBuilder {
     public void MichelJavaCode() throws zy, IOException {} 
 
     public void compileJavaCode() throws zy, IOException {
+        File platformJar = new File(androidJarPath);
+        AndroidSdkPlatformManager.beginPlatformUse(platformJar);
+        try {
+            compileJavaCodeInternal();
+        } finally {
+            AndroidSdkPlatformManager.endPlatformUse(platformJar);
+        }
+    }
+
+    private void compileJavaCodeInternal() throws zy, IOException {
         long savedTimeMillis = System.currentTimeMillis();
 
         class EclipseOutOutputStream extends OutputStream {
@@ -701,11 +767,6 @@ public class ProjectBuilder {
                 LogUtil.d(TAG, "Compiling Java files took " + (System.currentTimeMillis() - savedTimeMillis) + " ms");
             } else {
                 String errorOutput = errOutputStream.getOut();
-                if (!compilationResult.succeeded) {
-                    errorOutput = "Eclipse compiler reported a configuration failure (invalid arguments, "
-                            + "unsupported -source/-target '" + javaVer + "', or similar) before any file was "
-                            + "compiled.\n\n" + errorOutput;
-                }
                 LogUtil.e(TAG, "Failed to compile Java files");
                 broadcastBuildOutput(errorOutput);
                 throw new zy(errorOutput);
@@ -894,19 +955,22 @@ public class ProjectBuilder {
     }
 
     public void maybeExtractAapt2() throws By {
-        var abi = Build.SUPPORTED_ABIS[0];
         try {
-            if (hasFileChanged("aapt/aapt2-" + abi, aapt2Binary.getAbsolutePath())) {
-                Os.chmod(aapt2Binary.getAbsolutePath(), S_IRUSR | S_IWUSR | S_IXUSR);
+            File androidJar = new File(androidJarPath);
+            if (!AndroidSdkPlatformManager.isValidPlatformJar(androidJar)) {
+                int compileSdk = settings.getCompileSdkVersion();
+                throw new IllegalStateException("Android SDK API " + compileSdk + " is missing or invalid. "
+                        + "Expected a readable platform JAR at " + androidJar.getAbsolutePath()
+                        + ". Open Build Tools and install Android " + compileSdk + ".");
             }
-        } catch (Exception e) {
-            LogUtil.e(TAG, "Failed to extract AAPT2 binaries", e);
-            throw new By(
-                    e instanceof FileNotFoundException fileNotFoundException ?
-                            "Looks like the device's architecture (" + abi + ") isn't supported.\n"
-                                    + Log.getStackTraceString(fileNotFoundException)
-                            : "Couldn't extract AAPT2 binaries! Message: " + e.getMessage()
-            );
+            if (progressReceiver != null) {
+                progressReceiver.onProgress("Checking AAPT2 compatibility with Android " + settings.getCompileSdkVersion() + "...", 7);
+            }
+            Aapt2BinaryManager.ensureCompatible(context, androidJar);
+        } catch (Exception error) {
+            LogUtil.e(TAG, "Failed to prepare an AAPT2 binary compatible with the selected Android platform", error);
+            throw new By("AAPT2 could not be prepared for " + androidJarPath + ".\n"
+                    + (error.getMessage() == null ? Log.getStackTraceString(error) : error.getMessage()));
         }
     }
 
@@ -1097,7 +1161,7 @@ public class ProjectBuilder {
         for (File entry : entries) {
             if (entry.isDirectory()) {
                 collectLayoutInflatedClasses(entry, compiledClassesDir, manifestPackage, roots);
-            } else if (entry.isFile() && entry.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".xml")) {
+            } else if (entry.isFile() && entry.getName().toLowerCase(Locale.ROOT).endsWith(".xml")) {
                 collectOneLayoutInflatedClasses(entry, compiledClassesDir, manifestPackage, roots);
             }
         }
@@ -1244,10 +1308,10 @@ public class ProjectBuilder {
     }
 
     private boolean isR8ServiceRunning(Context context) {
-        android.app.ActivityManager manager = (android.app.ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+        ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
         if (manager == null) return false;
         try {
-            for (android.app.ActivityManager.RunningServiceInfo service : manager.getRunningServices(Integer.MAX_VALUE)) {
+            for (ActivityManager.RunningServiceInfo service : manager.getRunningServices(Integer.MAX_VALUE)) {
                 if (service.service != null && R8Service.class.getName().equals(service.service.getClassName())) {
                     return true;
                 }
@@ -1342,9 +1406,9 @@ public class ProjectBuilder {
 
         programJars = normalizeR8InputFiles(programJars, "program");
         libraryJars = normalizeR8InputFiles(libraryJars, "library");
-        Set<String> programPathSet = new java.util.HashSet<>(programJars);
+        Set<String> programPathSet = new HashSet<>(programJars);
         int libraryOverlapCount = 0;
-        for (java.util.Iterator<String> iterator = libraryJars.iterator(); iterator.hasNext();) {
+        for (Iterator<String> iterator = libraryJars.iterator(); iterator.hasNext();) {
             if (programPathSet.contains(iterator.next())) {
                 iterator.remove();
                 libraryOverlapCount++;
@@ -1378,7 +1442,7 @@ public class ProjectBuilder {
             }
             try {
                 Files.move(argsTempFile.toPath(), argsFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+            } catch (AtomicMoveNotSupportedException unsupported) {
                 Files.move(argsTempFile.toPath(), argsFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (JSONException | IOException e) {
@@ -1393,7 +1457,7 @@ public class ProjectBuilder {
         final long startedAt = SystemClock.elapsedRealtime();
         final boolean[] receiverRegistered = new boolean[1];
 
-        android.content.BroadcastReceiver receiver = new android.content.BroadcastReceiver() {
+        BroadcastReceiver receiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context receiverContext, Intent intent) {
                 if (intent == null || !R8Service.ACTION_COMPLETE.equals(intent.getAction())) return;
@@ -1409,7 +1473,7 @@ public class ProjectBuilder {
         };
 
         try {
-            android.content.IntentFilter filter = new android.content.IntentFilter(R8Service.ACTION_COMPLETE);
+            IntentFilter filter = new IntentFilter(R8Service.ACTION_COMPLETE);
             if (Build.VERSION.SDK_INT >= 33) {
                 context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
             } else {
@@ -1456,7 +1520,7 @@ public class ProjectBuilder {
 
         if (error[0] != null || !success[0]) {
             String message = error[0] == null ? "R8 did not report a successful result." : error[0];
-            String normalizedMessage = message.toLowerCase(java.util.Locale.ROOT);
+            String normalizedMessage = message.toLowerCase(Locale.ROOT);
             boolean explicitOutOfMemory = normalizedMessage.contains("r8 ran out of memory")
                     || normalizedMessage.contains("outofmemoryerror")
                     || normalizedMessage.contains("out of memory in the compiler process");

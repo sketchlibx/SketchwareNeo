@@ -10,6 +10,9 @@ import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.besome.sketch.beans.AdTestDeviceBean;
 import com.besome.sketch.beans.AdUnitBean;
@@ -43,9 +46,21 @@ public class ManageAdNetworksActivity extends BaseAppCompatActivity {
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
+        enableEdgeToEdgeNoContrast();
         super.onCreate(savedInstanceState);
         binding = ActivityManageAdNetworksBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        ViewCompat.setOnApplyWindowInsetsListener(binding.getRoot(), (view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            binding.toolbar.setPadding(
+                    binding.toolbar.getPaddingLeft(), bars.top,
+                    binding.toolbar.getPaddingRight(), binding.toolbar.getPaddingBottom());
+            binding.toolbar.getLayoutParams().height = dp(64) + bars.top;
+            binding.content.setPadding(
+                    binding.content.getPaddingLeft(), binding.content.getPaddingTop(),
+                    binding.content.getPaddingRight(), bars.bottom + dp(24));
+            return WindowInsetsCompat.CONSUMED;
+        });
 
         scId = savedInstanceState == null ? getIntent().getStringExtra("sc_id") : savedInstanceState.getString("sc_id");
         networkBean = savedInstanceState == null ? getIntent().getParcelableExtra("admob") : savedInstanceState.getParcelable("admob");
@@ -325,6 +340,10 @@ public class ManageAdNetworksActivity extends BaseAppCompatActivity {
         } catch (Exception e) {
             Toast.makeText(this, "No browser available to open this link", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void finishWithResult() {

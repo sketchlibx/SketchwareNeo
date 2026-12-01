@@ -21,9 +21,11 @@ import a.a.a.rq;
 import a.a.a.uq;
 import mod.hey.studios.util.Helper;
 import pro.sketchware.R;
+import pro.sketchware.databinding.ManageScreenCustomViewAddBinding;
 
 public class AddCustomViewActivity extends BaseDialogActivity implements View.OnClickListener {
 
+    private ManageScreenCustomViewAddBinding binding;
     public static final int REQ_CD_PRESET_ACTIVITY = 277;
     private TextInputEditText customViewName;
     private YB viewNameValidator;
@@ -32,18 +34,19 @@ public class AddCustomViewActivity extends BaseDialogActivity implements View.On
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.manage_screen_custom_view_add);
+        binding = ManageScreenCustomViewAddBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
         e(Helper.getResString(R.string.design_manager_view_title_add_custom_view));
         f(R.drawable.ic_mtrl_add);
         d(Helper.getResString(R.string.common_word_add));
         b(Helper.getResString(R.string.common_word_cancel));
 
         ArrayList<String> alreadyInUseNames = getIntent().getStringArrayListExtra("screen_names");
-        customViewName = findViewById(R.id.ed_input);
-        ((TextInputLayout) findViewById(R.id.ti_input)).setHint(Helper.getResString(R.string.design_manager_view_hint_enter_view_name));
-        TextView description = findViewById(R.id.tv_desc);
+        customViewName = binding.edInput;
+        binding.tiInput.setHint(Helper.getResString(R.string.design_manager_view_hint_enter_view_name));
+        TextView description = binding.tvDesc;
         description.setText(Helper.getResString(R.string.design_manager_view_description_guide_use_custom_view));
-        viewNameValidator = new YB(this, findViewById(R.id.ti_input), uq.b, alreadyInUseNames);
+        viewNameValidator = new YB(this, binding.tiInput, uq.b, alreadyInUseNames);
         super.r.setOnClickListener(this);
         super.s.setOnClickListener(this);
     }

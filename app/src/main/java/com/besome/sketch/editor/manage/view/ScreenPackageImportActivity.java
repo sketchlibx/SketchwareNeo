@@ -16,7 +16,6 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.besome.sketch.design.DesignActivity;
 import com.besome.sketch.beans.ProjectFileBean;
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
 import com.google.android.material.appbar.MaterialToolbar;
@@ -45,10 +44,12 @@ import a.a.a.hC;
 import a.a.a.jC;
 import a.a.a.lC;
 import a.a.a.yB;
-import mod.hey.studios.project.ProjectTracker;
 import pro.sketchware.R;
+import java.io.IOException;
+import pro.sketchware.utility.ThemeUtils;
+import android.graphics.drawable.Drawable;
+import androidx.core.graphics.drawable.DrawableCompat;
 
-/** Imports a validated .swnscreen package through Sketchware Neo's native screen-data registry. */
 public final class ScreenPackageImportActivity extends BaseAppCompatActivity {
     public static final String EXTRA_TARGET_PROJECT_ID = "target_sc_id";
     public static final String EXTRA_PACKAGE_PATH = "package_path";
@@ -65,6 +66,7 @@ public final class ScreenPackageImportActivity extends BaseAppCompatActivity {
     private TextView status;
     private SwitchMaterial includeLogic;
     private SwitchMaterial includeJava;
+    private MaterialButton chooseButton;
     private boolean busy;
     private File temporaryPackage;
 
@@ -74,9 +76,9 @@ public final class ScreenPackageImportActivity extends BaseAppCompatActivity {
         buildUi();
         String packagePath = getIntent().getStringExtra(EXTRA_PACKAGE_PATH);
         String packageUri = getIntent().getStringExtra(EXTRA_PACKAGE_URI);
-        if (packagePath != null && !packagePath.isBlank()) {
+        if (packagePath != null && !packagePath.trim().isEmpty()) {
             loadPackage(new File(packagePath));
-        } else if (packageUri != null && !packageUri.isBlank()) {
+        } else if (packageUri != null && !packageUri.trim().isEmpty()) {
             try { loadUri(Uri.parse(packageUri)); } catch (Exception error) { showError("Could not open the package: " + safeMessage(error)); }
         } else {
             openPackagePicker();
@@ -90,7 +92,12 @@ public final class ScreenPackageImportActivity extends BaseAppCompatActivity {
         MaterialToolbar toolbar = new MaterialToolbar(this);
         toolbar.setTitle("Import screen package");
         toolbar.setSubtitle("Sketchware Neo · .swnscreen");
-        toolbar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material);
+        toolbar.setNavigationIcon(R.drawable.ic_mtrl_arrow_back);
+        Drawable navigationIcon = toolbar.getNavigationIcon();
+        if (navigationIcon != null) {
+            DrawableCompat.setTint(DrawableCompat.wrap(navigationIcon.mutate()),
+                    ThemeUtils.getColor(this, R.attr.colorOnSurface));
+        }
         toolbar.setNavigationOnClickListener(v -> finish());
         root.addView(toolbar, new LinearLayout.LayoutParams(-1, dp(64)));
         status = text("Choose a .swnscreen file to inspect its contents.", 14, R.attr.colorOnSurfaceVariant);
@@ -102,12 +109,12 @@ public final class ScreenPackageImportActivity extends BaseAppCompatActivity {
         progressParams.gravity = Gravity.CENTER_HORIZONTAL;
         progressParams.topMargin = dp(16);
         root.addView(progress, progressParams);
-        MaterialButton choose = new MaterialButton(this);
-        choose.setText("Choose screen package");
-        choose.setOnClickListener(v -> openPackagePicker());
+        chooseButton = new MaterialButton(this);
+        chooseButton.setText("Choose screen package");
+        chooseButton.setOnClickListener(v -> openPackagePicker());
         LinearLayout.LayoutParams chooseParams = new LinearLayout.LayoutParams(-1, dp(50));
         chooseParams.setMargins(dp(16), dp(16), dp(16), dp(16));
-        root.addView(choose, chooseParams);
+        root.addView(chooseButton, chooseParams);
         setContentView(root);
     }
 
@@ -172,14 +179,14 @@ public final class ScreenPackageImportActivity extends BaseAppCompatActivity {
     private File copyUriToCache(Uri uri) throws Exception {
         File target = new File(getCacheDir(), "import-" + System.currentTimeMillis() + ScreenPackageManager.FILE_EXTENSION);
         try (InputStream input = getContentResolver().openInputStream(uri)) {
-            if (input == null) throw new java.io.IOException("The selected file could not be opened.");
+            if (input == null) throw new IOException("The selected file could not be opened.");
             try (FileOutputStream output = new FileOutputStream(target)) {
                 byte[] buffer = new byte[16384];
                 long total = 0L;
                 int read;
                 while ((read = input.read(buffer)) != -1) {
                     total += read;
-                    if (total > MAX_ARCHIVE_BYTES) throw new java.io.IOException("Screen packages must be 64 MB or smaller.");
+                    if (total > MAX_ARCHIVE_BYTES) throw new IOException("Screen packages must be 64 MB or smaller.");
                     output.write(buffer, 0, read);
                 }
                 output.flush(); output.getFD().sync();
@@ -197,7 +204,7 @@ public final class ScreenPackageImportActivity extends BaseAppCompatActivity {
         status.setText("Validated package · " + content.getScreenCount() + " screen(s) · "
                 + (content.includesLogic ? "layouts and logic" : "visual layouts only")
                 + (content.getJavaSourceCount() > 0 ? " · " + content.getJavaSourceCount() + " Java source file(s)" : ""));
-        if (targetProjectId == null || targetProjectId.isBlank() || jC.b(targetProjectId) == null) {
+        if (targetProjectId == null || targetProjectId.trim().isEmpty() || jC.b(targetProjectId) == null) {
             chooseTargetProject();
         } else {
             showScreenSelection();
@@ -211,10 +218,10 @@ public final class ScreenPackageImportActivity extends BaseAppCompatActivity {
         for (HashMap<String, Object> project : projects) {
             if (project == null) continue;
             String id = yB.c(project, "sc_id");
-            if (id == null || id.isBlank() || jC.b(id) == null) continue;
+            if (id == null || id.trim().isEmpty() || jC.b(id) == null) continue;
             valid.add(project);
             String name = yB.c(project, "my_app_name");
-            if (name == null || name.isBlank()) name = "Project " + id;
+            if (name == null || name.trim().isEmpty()) name = "Project " + id;
             labels.add(name + "  ·  ID " + id);
         }
         if (valid.isEmpty()) {
@@ -326,7 +333,7 @@ public final class ScreenPackageImportActivity extends BaseAppCompatActivity {
     }
 
     private String makeUniqueName(String original, Set<String> used) {
-        String base = original == null || original.isBlank() ? "ImportedScreen" : original;
+        String base = original == null || original.trim().isEmpty() ? "ImportedScreen" : original;
         if (!used.contains(base.toLowerCase(Locale.ROOT))) { used.add(base.toLowerCase(Locale.ROOT)); return base; }
         String suffix = "_Copy";
         String candidate = base;
@@ -358,8 +365,7 @@ public final class ScreenPackageImportActivity extends BaseAppCompatActivity {
                     new MaterialAlertDialogBuilder(this)
                             .setTitle("Import complete")
                             .setMessage(result.message)
-                            .setPositiveButton("Open project", (dialog, which) -> openProject(projectId))
-                            .setNegativeButton("Done", (dialog, which) -> finish())
+                            .setPositiveButton("Done", (dialog, which) -> finish())
                             .setOnCancelListener(dialog -> finish())
                             .show();
                 } else {
@@ -374,24 +380,11 @@ public final class ScreenPackageImportActivity extends BaseAppCompatActivity {
         });
     }
 
-    private void openProject(String projectId) {
-        try {
-            ProjectTracker.setScId(projectId);
-            Intent intent = new Intent(this, DesignActivity.class);
-            intent.putExtra("sc_id", projectId);
-            intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            startActivity(intent);
-        } catch (Exception error) { showError("Screens were imported, but the project could not be opened: " + safeMessage(error)); }
-        finish();
-    }
-
     private void setBusy(boolean value, String message) {
         busy = value;
         if (progress != null) progress.setVisibility(value ? View.VISIBLE : View.GONE);
+        if (chooseButton != null) chooseButton.setEnabled(!value);
         if (status != null && message != null) status.setText(message);
-        if (root != null) {
-            for (int i = 0; i < root.getChildCount(); i++) root.getChildAt(i).setEnabled(!value);
-        }
     }
 
     private void showError(String message) {
@@ -416,7 +409,7 @@ public final class ScreenPackageImportActivity extends BaseAppCompatActivity {
     private int dp(float value) { return Math.round(getResources().getDisplayMetrics().density * value); }
     private static String safeMessage(Throwable error) {
         String value = error == null ? null : error.getMessage();
-        return value == null || value.isBlank() ? "Unknown error" : value;
+        return value == null || value.trim().isEmpty() ? "Unknown error" : value;
     }
 
     @Override public void onDestroy() {
@@ -433,7 +426,6 @@ public final class ScreenPackageImportActivity extends BaseAppCompatActivity {
             this.originalName = originalName; this.selected = selected; this.name = name;
         }
         void nameLayoutError(String message) {
-            // The row's editor stays focused, so the user can correct the invalid name without losing selections.
             name.setError(message);
             name.requestFocus();
         }

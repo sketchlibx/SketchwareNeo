@@ -47,6 +47,8 @@ public final class GradleFileValidator {
 
     private static final Pattern DEPENDENCIES_OPEN = Pattern.compile("^\\s*dependencies\\s*\\{");
     private static final Pattern DEPENDENCY_LINE = Pattern.compile("^\\s*([A-Za-z][A-Za-z0-9_]*)\\s*\\(?\\s*([\"'])([^\"']*)\\2");
+    private static final Pattern CATALOG_DEPENDENCY_LINE = Pattern.compile(
+            "^\\s*([A-Za-z][A-Za-z0-9_]*)\\s*\\(?\\s*(libs\\.[A-Za-z0-9_.-]+)");
     private static final Pattern COORDINATE = Pattern.compile("^[A-Za-z0-9_.\\-]+:[A-Za-z0-9_.\\-]+(?::[A-Za-z0-9_.\\-+]+)?(?::[A-Za-z0-9_.\\-]+)?(?:@[A-Za-z0-9]+)?$");
     private static final Pattern REPOSITORY_URL = Pattern.compile("\\burl\\s*=?\\s*(?:uri\\s*\\(\\s*)?[\"']([^\"']*)[\"']");
 
@@ -261,23 +263,38 @@ public final class GradleFileValidator {
             if (depth == 1) {
                 Matcher m = DEPENDENCY_LINE.matcher(line);
                 if (m.find()) {
-                    String value = m.group(3);
-                    if (value.contains("$")) {
-                        issues.add(new Issue(name, idx + 1, Severity.ERROR,
-                                "Variable in dependency '" + value + "' cannot be resolved; use a literal coordinate"));
-                    } else if (!COORDINATE.matcher(value).matches()) {
-                        issues.add(new Issue(name, idx + 1, Severity.ERROR,
-                                "Malformed dependency coordinate '" + value + "', expected group:artifact:version"));
-                    } else {
-                        String[] parts = value.split(":");
-                        if (parts.length < 3) {
-                            issues.add(new Issue(name, idx + 1, Severity.WARNING,
-                                    "Dependency '" + value + "' has no version and cannot be resolved"));
-                        }
-                        String key = parts[0] + ":" + parts[1];
-                        if (!seen.add(key)) {
-                            issues.add(new Issue(name, idx + 1, Severity.WARNING, "Duplicate dependency " + key));
-                        }
+                    String value = new GradleParser().resolveStaticStringValue(m.group(3), text);
+                    if (value == null || value.contains("$")) {
+                        issues.add(new Issue(name, idx + 1, Severity.WARNING,
+                                "Gradle variable expression is retained. Neo's direct dependency sync can process it when the version resolves to a fixed value."));
+                        continue;
+                    }
+                    if (!value.contains(":")) {
+                        // Local file, project and plugin/catalog notations are valid Gradle DSL,
+                        // but they are not Maven coordinates and must not be rejected here.
+                        issues.add(new Issue(name, idx + 1, Severity.WARNING,
+                                "Non-Maven Gradle dependency notation is preserved as written."));
+                        continue;
+                    }
+                    if (!COORDINATE.matcher(value).matches()) {
+                        issues.add(new Issue(name, idx + 1, Severity.WARNING,
+                                "Gradle dependency notation is preserved; Neo's direct Maven resolver only syncs fixed group:artifact:version coordinates."));
+                        continue;
+                    }
+                    String[] parts = value.split(":");
+                    if (parts.length < 3) {
+                        issues.add(new Issue(name, idx + 1, Severity.WARNING,
+                                "Dependency '" + value + "' has no explicit version; Gradle may supply it through a platform or version catalog."));
+                    }
+                    String key = parts[0] + ":" + parts[1];
+                    if (!seen.add(key)) {
+                        issues.add(new Issue(name, idx + 1, Severity.WARNING, "Duplicate dependency " + key));
+                    }
+                } else {
+                    Matcher catalog = CATALOG_DEPENDENCY_LINE.matcher(line);
+                    if (catalog.find()) {
+                        issues.add(new Issue(name, idx + 1, Severity.WARNING,
+                                "Version Catalog alias " + catalog.group(2) + " is preserved. Neo's direct dependency sync needs a resolved fixed Maven coordinate; Gradle remains the source of truth for this alias."));
                     }
                 }
             }
@@ -308,7 +325,7 @@ public final class GradleFileValidator {
                     issues.add(new Issue(name, i + 1, Severity.ERROR, "Invalid repository URL '" + url + "'"));
                 } else if (known != null && !known.contains(normalizeUrl(url))) {
                     issues.add(new Issue(name, i + 1, Severity.WARNING,
-                            "Repository " + url + " is not in Neo's repository list and will not be used to resolve dependencies"));
+                            "Repository " + url + " is preserved in the Gradle file; Neo's direct dependency resolver uses its configured repository list"));
                 }
             }
         }

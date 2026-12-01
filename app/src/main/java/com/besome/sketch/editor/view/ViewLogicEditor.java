@@ -58,8 +58,35 @@ public class ViewLogicEditor extends LogicEditorScrollView {
             blockPane.getLayoutParams().height = bottom - top;
             blockPane.b();
             isFirst = false;
+            blockPane.getViewTreeObserver().addOnGlobalLayoutListener(this::updateBlockPaneBounds);
         }
+        post(this::updateBlockPaneBounds);
         if (editorScrollChangedListener != null) post(editorScrollChangedListener);
+    }
+
+    private void updateBlockPaneBounds() {
+        if (blockPane.getParent() != this) return;
+        int contentRight = getWidth();
+        int contentBottom = getHeight();
+        for (int i = 0; i < blockPane.getChildCount(); i++) {
+            android.view.View child = blockPane.getChildAt(i);
+            if (child.getVisibility() == GONE) continue;
+            ViewGroup.LayoutParams childParams = child.getLayoutParams();
+            int right = child.getRight();
+            int bottom = child.getBottom();
+            if (childParams instanceof ViewGroup.MarginLayoutParams margins) {
+                right += margins.rightMargin;
+                bottom += margins.bottomMargin;
+            }
+            contentRight = Math.max(contentRight, right + getPaddingRight());
+            contentBottom = Math.max(contentBottom, bottom + getPaddingBottom());
+        }
+        ViewGroup.LayoutParams params = blockPane.getLayoutParams();
+        if (params != null && (params.width != contentRight || params.height != contentBottom)) {
+            params.width = contentRight;
+            params.height = contentBottom;
+            blockPane.setLayoutParams(params);
+        }
     }
 
     public boolean hitTest(float x, float y) {

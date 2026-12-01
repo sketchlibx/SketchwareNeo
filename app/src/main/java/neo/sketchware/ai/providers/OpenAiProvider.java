@@ -1,5 +1,8 @@
 package neo.sketchware.ai.providers;
 
+import android.content.Context;
+import java.util.Collections;
+import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -12,6 +15,8 @@ import android.os.Handler;
 import android.os.Looper;
 
 import neo.sketchware.ai.AiHttpUtil;
+import neo.sketchware.ai.AiImageAttachment;
+import neo.sketchware.ai.AiImagePayloads;
 import neo.sketchware.ai.AiModelConfig;
 import neo.sketchware.ai.AiProvider;
 import neo.sketchware.ai.AiResponseCallback;
@@ -36,8 +41,21 @@ public class OpenAiProvider implements AiProvider {
         return false;
     }
 
+    @Override public boolean supportsImages() { return true; }
+
+    @Override
+    public void sendRequest(Context context, AiModelConfig config, String systemPrompt, String userPrompt,
+                            List<AiImageAttachment> images, AiResponseCallback callback) {
+        send(config, systemPrompt, userPrompt, images, callback);
+    }
+
     @Override
     public void sendRequest(AiModelConfig config, String systemPrompt, String userPrompt, AiResponseCallback callback) {
+        send(config, systemPrompt, userPrompt, Collections.emptyList(), callback);
+    }
+
+    private void send(AiModelConfig config, String systemPrompt, String userPrompt,
+                      List<AiImageAttachment> images, AiResponseCallback callback) {
         EXECUTOR.execute(() -> {
             try {
                 if (config == null) throw new IllegalArgumentException("No OpenAI agent selected.");
@@ -57,7 +75,7 @@ public class OpenAiProvider implements AiProvider {
                     JSONObject body = new JSONObject();
                     body.put("model", config.modelName.trim());
                     body.put("instructions", systemPrompt == null ? "" : systemPrompt);
-                    body.put("input", userPrompt == null ? "" : userPrompt);
+                    body.put("input", AiImagePayloads.responsesInput(userPrompt, images));
                     if (config.maxTokens > 0) body.put("max_output_tokens", Math.max(128, Math.min(config.maxTokens, 32768)));
                     body.put("store", false);
                     body.put("stream", false);
@@ -70,7 +88,7 @@ public class OpenAiProvider implements AiProvider {
 
                     JSONObject userMessage = new JSONObject();
                     userMessage.put("role", "user");
-                    userMessage.put("content", userPrompt == null ? "" : userPrompt);
+                    userMessage.put("content", AiImagePayloads.chatCompletionContent(userPrompt, images));
 
                     JSONArray messages = new JSONArray();
                     messages.put(systemMessage);

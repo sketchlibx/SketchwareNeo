@@ -9,7 +9,9 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
@@ -24,6 +26,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.appcompat.app.AlertDialog;
+import androidx.core.graphics.ColorUtils;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.Insets;
@@ -34,13 +40,12 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
+import com.besome.sketch.tools.KeyStoreManagerActivity;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.tabs.TabLayout;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -52,21 +57,27 @@ import java.util.regex.Pattern;
 
 import a.a.a.Lx;
 import a.a.a.jC;
+import a.a.a.jq;
 import a.a.a.lC;
 import a.a.a.wq;
 import a.a.a.yq;
 import dev.aldi.sayuti.editor.manage.MavenSearchResult;
 import dev.aldi.sayuti.editor.manage.MavenSearchResultAdapter;
 import io.github.rosemoe.sora.text.Content;
+import io.github.rosemoe.sora.event.SelectionChangeEvent;
+import io.github.rosemoe.sora.event.SubscriptionReceipt;
 import io.github.rosemoe.sora.text.ContentListener;
+import io.github.rosemoe.sora.widget.CodeEditor;
 import mod.hey.studios.build.BuildSettings;
 import mod.hey.studios.code.SrcCodeEditor;
 import mod.hey.studios.project.ProjectSettings;
 import mod.jbk.code.CodeEditorLanguages;
+import mod.jbk.export.KeystoreRepository;
 import mod.sketchlibx.importer.GradleDependency;
 import mod.sketchlibx.importer.GradleParser;
 import mod.sketchlibx.importer.ParsedGradle;
 import pro.sketchware.R;
+import neo.sketchware.buildtools.BuildToolVersions;
 import pro.sketchware.databinding.DialogGradleDependencyBinding;
 import pro.sketchware.databinding.ManageGradleActivityBinding;
 import pro.sketchware.utility.EditorUtils;
@@ -89,6 +100,8 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
     private static final int MENU_RESET = 103;
     private static final int MENU_SAVE = 104;
     private static final int MENU_SYNC = 105;
+    private static final int MENU_PULL = 106;
+    private static final int REQUEST_IMPORT_KEYSTORE = 7342;
 
     private static final String[] CONFIGURATIONS = {"implementation", "api", "kapt", "compileOnly", "runtimeOnly", "annotationProcessor"};
     private static final Pattern COORDINATE = Pattern.compile("^[A-Za-z0-9_.\\-]+:[A-Za-z0-9_.\\-]+:[A-Za-z0-9_.\\-]+$");
@@ -102,12 +115,18 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
     private BuildSettings buildSettings;
     private ManageGradleActivityBinding binding;
     private GradleManagerViewModel viewModel;
+    private SubscriptionReceipt<SelectionChangeEvent> selectionSubscription;
     private GradleDependencyAdapter dependencyAdapter;
     private String customGradleDir;
     private String currentFile = FILE_APP_BUILD;
     private boolean loadingEditor;
     private List<GradleSyncEngine.Row> allRows = new ArrayList<>();
     private String javaChoice;
+    private KeystoreRepository keystoreRepository;
+    private List<KeystoreRepository.Entry> keystoreEntries = new ArrayList<>();
+    private String selectedDebugKeystoreId = BuildSettings.DEFAULT_DEBUG_KEYSTORE_ID;
+    private String selectedReleaseKeystoreId = "";
+    private boolean pendingReleaseKeystoreImport;
     private boolean lastDirty;
     private boolean imeVisible;
 
@@ -134,6 +153,7 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
         buildSettings = new BuildSettings(sc_id);
         customGradleDir = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + sc_id + "/custom_gradle/";
 
+        ensureGradleFilesExist(false);
         viewModel = new ViewModelProvider(this).get(GradleManagerViewModel.class);
         viewModel.init(sc_id);
 
@@ -173,12 +193,11 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
             }
         });
 
-        if (isCustomGradleEnabled()) ensureGradleFilesExist(false);
         loadFile(currentFile, false);
     }
 
     @Override
-    protected void onSaveInstanceState(@NonNull Bundle outState) {
+    public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         stashEditor();
         outState.putInt(STATE_TAB, binding.tabs.getSelectedTabPosition());
@@ -192,6 +211,13 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
 
     @Override
     public void onDestroy() {
+        if (selectionSubscription != null) {
+            try {
+                selectionSubscription.unsubscribe();
+            } catch (Exception ignored) {
+            }
+            selectionSubscription = null;
+        }
         if (binding != null) {
             try {
                 binding.editor.release();
@@ -205,10 +231,18 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
         setSupportActionBar(binding.toolbar);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setTitle("Gradle Manager");
-            getSupportActionBar().setSubtitle("Project " + sc_id);
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         }
+        updateGradleModeSubtitle();
         binding.toolbar.setNavigationOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
+    }
+
+    private void updateGradleModeSubtitle() {
+        if (getSupportActionBar() == null) return;
+        String mode = isCustomGradleEnabled()
+                ? "Custom Gradle active"
+                : "Default Gradle active · custom files are drafts";
+        getSupportActionBar().setSubtitle("Project " + sc_id + " · " + mode);
     }
 
     private void setupScrollAppearance() {
@@ -221,16 +255,14 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
             int color = ThemeUtils.getColor(this,
                     scrolled ? R.attr.colorSurfaceContainer : R.attr.colorSurface);
             appBar.setBackgroundColor(color);
-            // The root paints the status-bar inset in edge-to-edge mode. Set the explicit
-            // status-bar color too for older/non-edge-to-edge window configurations.
             root.setBackgroundColor(color);
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 getWindow().setStatusBarColor(color);
             }
-            androidx.core.view.WindowInsetsControllerCompat insetsController =
-                    androidx.core.view.WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+            WindowInsetsControllerCompat insetsController =
+                    WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
             insetsController.setAppearanceLightStatusBars(
-                    androidx.core.graphics.ColorUtils.calculateLuminance(color) > 0.5d);
+                    ColorUtils.calculateLuminance(color) > 0.5d);
         };
         if (dependencies != null) dependencies.setOnScrollChangeListener(listener);
         if (buildSettings != null) buildSettings.setOnScrollChangeListener(listener);
@@ -290,6 +322,9 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
             if (binding.editor.canRedo()) binding.editor.redo();
             refreshEditorState();
         });
+        binding.btnSaveEditor.setOnClickListener(v -> saveCurrentFileAndAskToSync());
+        selectionSubscription = binding.editor.subscribeEvent(SelectionChangeEvent.class,
+                (event, unsubscribe) -> refreshEditorState());
         binding.btnOpenDir.setOnClickListener(v -> openDirectory());
     }
 
@@ -315,9 +350,9 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
         }
         binding.editorState.setText(dirty ? "Modified" : "Editable");
         binding.editorState.setBackgroundTintList(ColorStateList.valueOf(ThemeUtils.getColor(this,
-                dirty ? com.google.android.material.R.attr.colorTertiaryContainer : com.google.android.material.R.attr.colorSecondaryContainer)));
+                dirty ? R.attr.colorTertiaryContainer : R.attr.colorSecondaryContainer)));
         binding.editorState.setTextColor(ThemeUtils.getColor(this,
-                dirty ? com.google.android.material.R.attr.colorOnTertiaryContainer : com.google.android.material.R.attr.colorOnSecondaryContainer));
+                dirty ? R.attr.colorOnTertiaryContainer : R.attr.colorOnSecondaryContainer));
         binding.btnUndo.setEnabled(binding.editor.canUndo());
         binding.btnRedo.setEnabled(binding.editor.canRedo());
         String lang = languageLabel;
@@ -364,7 +399,10 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
         String path = customGradleDir + name;
         if (!FileUtil.isExistFile(path) || FileUtil.readFile(path).trim().isEmpty()) {
             FileUtil.makeDir(customGradleDir);
-            FileUtil.writeFile(path, getDefaultContent(name));
+            if (!writeGradleContent(path, getDefaultContent(name))) {
+                SketchwareUtil.toastError("Could not prepare " + displayName(name));
+                return;
+            }
         }
         String disk = FileUtil.readFile(path);
         saved.put(name, disk);
@@ -374,7 +412,7 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
         syncChipSelection();
         loadingEditor = true;
         try {
-            io.github.rosemoe.sora.widget.CodeEditor editor = binding.editor;
+            CodeEditor editor = binding.editor;
             CodeEditorLanguages.LanguageSpec spec = CodeEditorLanguages.resolveLanguageSpec(displayName(name).equals("app/build.gradle") ? "build.gradle" : name);
             editor.setText(text);
             SrcCodeEditor.applyLanguageSpec(this, editor, spec);
@@ -416,7 +454,11 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
     private boolean saveFile(String name, boolean announce) {
         String text = name.equals(currentFile) ? binding.editor.getText().toString() : buffers.get(name);
         if (text == null) return true;
-        FileUtil.writeFile(customGradleDir + name, text);
+        String path = customGradleDir + name;
+        if (!writeGradleContent(path, text)) {
+            if (announce) SketchwareUtil.toastError("Could not save " + displayName(name));
+            return false;
+        }
         saved.put(name, text);
         buffers.put(name, text);
         refreshEditorState();
@@ -437,13 +479,19 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
     }
 
     private void saveDirtyFiles() {
+        if (!canModifyGradleFiles()) return;
         stashEditor();
         List<String> names = new ArrayList<>();
         for (String name : gradleFiles) {
             if (isDirty(name)) names.add(name);
         }
         if (names.isEmpty()) return;
-        for (String name : names) saveFile(name, false);
+        for (String name : names) {
+            if (!saveFile(name, false)) {
+                SketchwareUtil.toastError("Could not save " + displayName(name));
+                return;
+            }
+        }
         List<GradleFileValidator.Issue> issues = GradleFileValidator.validate(new File(customGradleDir));
         GradleFileValidator.Issue error = null;
         for (GradleFileValidator.Issue issue : issues) {
@@ -457,11 +505,16 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
         invalidateOptionsMenu();
     }
 
-    private void saveAllDirty() {
+    private boolean saveAllDirty() {
+        if (!canModifyGradleFiles()) return false;
         stashEditor();
         for (String name : gradleFiles) {
-            if (isDirty(name)) saveFile(name, false);
+            if (isDirty(name) && !saveFile(name, false)) {
+                SketchwareUtil.toastError("Could not save " + displayName(name));
+                return false;
+            }
         }
+        return true;
     }
 
     private void onSyncClicked() {
@@ -485,7 +538,7 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
                         setCustomGradleEnabled(true);
                         requestSync(only);
                     })
-                    .setNegativeButton("Sync anyway", (d, w) -> proceedSync(only))
+                    .setNegativeButton("Cancel", null)
                     .show();
             return;
         }
@@ -498,8 +551,7 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
                     .setTitle("Unsaved changes")
                     .setMessage("Save your edits before syncing?")
                     .setPositiveButton("Save & Sync", (d, w) -> {
-                        saveAllDirty();
-                        startSyncNow(only);
+                        if (saveAllDirty()) startSyncNow(only);
                     })
                     .setNegativeButton("Cancel", null)
                     .show();
@@ -678,7 +730,7 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
         TextView view = new TextView(this);
         view.setText(text);
         view.setTextIsSelectable(true);
-        view.setTypeface(android.graphics.Typeface.MONOSPACE);
+        view.setTypeface(Typeface.MONOSPACE);
         view.setTextSize(12f);
         view.setPadding(SketchwareUtil.dpToPx(24), SketchwareUtil.dpToPx(8), SketchwareUtil.dpToPx(24), SketchwareUtil.dpToPx(8));
         ScrollView scroll = new ScrollView(this);
@@ -740,8 +792,11 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
                     .setTitle("Unsaved changes")
                     .setMessage("Save app/build.gradle before changing dependencies?")
                     .setPositiveButton("Save", (d, w) -> {
-                        saveFile(FILE_APP_BUILD, false);
-                        mutateAppBuild(mutation, requiredKey, replaced, after);
+                        if (saveFile(FILE_APP_BUILD, false)) {
+                            mutateAppBuild(mutation, requiredKey, replaced, after);
+                        } else {
+                            SketchwareUtil.toastError("Could not save app/build.gradle");
+                        }
                     })
                     .setNegativeButton("Cancel", null)
                     .show();
@@ -749,7 +804,7 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
         }
         if (!isCustomGradleEnabled()) setCustomGradleEnabled(true);
         String path = customGradleDir + FILE_APP_BUILD;
-        if (!FileUtil.isExistFile(path)) ensureGradleFilesExist(false);
+        if (!FileUtil.isExistFile(path) && !ensureGradleFilesExist(false)) return;
         String content = FileUtil.readFile(path);
         if (requiredKey != null && !GradleDependencyEditor.has(content, requiredKey)) {
             SketchwareUtil.toastError(requiredKey + " is not declared as a single quoted dependency inside the dependencies block, so it cannot be edited here. Edit it directly in app/build.gradle.");
@@ -767,7 +822,10 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
             }
             GradleSyncEngine.removeFromProject(sc_id, replaced, remaining);
         }
-        FileUtil.writeFile(path, updated);
+        if (!writeGradleContent(path, updated)) {
+            SketchwareUtil.toastError("Could not save app/build.gradle");
+            return;
+        }
         saved.put(FILE_APP_BUILD, updated);
         buffers.remove(FILE_APP_BUILD);
         if (after != null) after.run();
@@ -832,13 +890,13 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
             return true;
         });
 
-        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
                 .setTitle(editing != null ? "Edit dependency" : "Add dependency")
                 .setView(d.getRoot())
                 .setPositiveButton(editing != null ? "Save" : "Add", null)
                 .setNegativeButton("Cancel", null)
                 .create();
-        dialog.setOnShowListener(x -> dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        dialog.setOnShowListener(x -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String coordinate = d.etCoordinate.getText() == null ? "" : d.etCoordinate.getText().toString().trim();
             String configuration = d.actvConfig.getText().toString().trim();
             String error = validateCoordinate(coordinate, editing);
@@ -887,6 +945,35 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
     }
 
     private void setupBuildSettings() {
+        keystoreRepository = new KeystoreRepository(this);
+        refreshKeystoreEntries();
+        selectedDebugKeystoreId = buildSettings.getValue(
+                BuildSettings.SETTING_DEBUG_KEYSTORE_ID, BuildSettings.DEFAULT_DEBUG_KEYSTORE_ID);
+        selectedReleaseKeystoreId = buildSettings.getValue(BuildSettings.SETTING_RELEASE_KEYSTORE_ID, "");
+        if (selectedDebugKeystoreId == null || selectedDebugKeystoreId.isEmpty()) {
+            selectedDebugKeystoreId = BuildSettings.DEFAULT_DEBUG_KEYSTORE_ID;
+        }
+        if (selectedReleaseKeystoreId == null) selectedReleaseKeystoreId = "";
+        if (!BuildSettings.DEFAULT_DEBUG_KEYSTORE_ID.equals(selectedDebugKeystoreId)
+                && findKeystore(selectedDebugKeystoreId) == null) {
+            selectedDebugKeystoreId = BuildSettings.DEFAULT_DEBUG_KEYSTORE_ID;
+        }
+        if (!selectedReleaseKeystoreId.isEmpty() && findKeystore(selectedReleaseKeystoreId) == null) {
+            selectedReleaseKeystoreId = "";
+        }
+        binding.rgBuildMode.check(buildSettings.isReleaseBuildMode()
+                ? binding.rbBuildRelease.getId() : binding.rbBuildDebug.getId());
+        binding.rgBuildMode.setOnCheckedChangeListener((group, checkedId) -> {
+            updateBuildModeVisibility();
+            binding.tvReleaseKeystoreError.setVisibility(View.GONE);
+        });
+        binding.btnDebugKeystore.setOnClickListener(v -> showKeystoreChooser(false));
+        binding.btnReleaseKeystore.setOnClickListener(v -> showKeystoreChooser(true));
+        binding.btnManageKeystores.setOnClickListener(v ->
+                startActivity(new Intent(this, KeyStoreManagerActivity.class)));
+        updateBuildModeVisibility();
+        updateKeystoreButtonLabels();
+
         binding.switchOffline.setChecked(buildSettings.isOfflineCacheEnabled());
 
         int max = BuildSettings.getMaxParallelThreads();
@@ -930,7 +1017,18 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
     }
 
     private void applyBuildSettings() {
+        boolean release = binding.rbBuildRelease.isChecked();
+        if (release && !isValidReleaseKeystoreSelected()) {
+            binding.tvReleaseKeystoreError.setVisibility(View.VISIBLE);
+            SketchwareUtil.toastError("Choose a custom keystore before applying Release mode.");
+            return;
+        }
+
         buildSettings = new BuildSettings(sc_id);
+        buildSettings.setValue(BuildSettings.SETTING_BUILD_MODE,
+                release ? BuildSettings.BUILD_MODE_RELEASE : BuildSettings.BUILD_MODE_DEBUG);
+        buildSettings.setValue(BuildSettings.SETTING_DEBUG_KEYSTORE_ID, selectedDebugKeystoreId);
+        buildSettings.setValue(BuildSettings.SETTING_RELEASE_KEYSTORE_ID, selectedReleaseKeystoreId);
         buildSettings.setValue(BuildSettings.SETTING_OFFLINE_CACHE, binding.switchOffline.isChecked()
                 ? ProjectSettings.SETTING_GENERIC_VALUE_TRUE : ProjectSettings.SETTING_GENERIC_VALUE_FALSE);
         int threads = Math.max(1, Math.min((int) binding.sliderThreads.getValue(), BuildSettings.getMaxParallelThreads()));
@@ -953,6 +1051,110 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
         viewModel.reload();
     }
 
+
+    private void refreshKeystoreEntries() {
+        keystoreEntries = keystoreRepository.getEntries();
+    }
+
+    private KeystoreRepository.Entry findKeystore(String id) {
+        if (id == null || id.isEmpty()) return null;
+        for (KeystoreRepository.Entry entry : keystoreEntries) {
+            if (id.equals(entry.getId())) return entry;
+        }
+        return null;
+    }
+
+    private boolean isValidReleaseKeystoreSelected() {
+        KeystoreRepository.Entry entry = findKeystore(selectedReleaseKeystoreId);
+        return entry != null && entry.getFile().isFile() && entry.getFile().length() > 0L;
+    }
+
+    private void openKeystoreImport(boolean release) {
+        pendingReleaseKeystoreImport = release;
+        Intent intent = new Intent(this, KeyStoreManagerActivity.class);
+        intent.putExtra(KeyStoreManagerActivity.EXTRA_RETURN_AFTER_IMPORT, true);
+        startActivityForResult(intent, REQUEST_IMPORT_KEYSTORE);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_IMPORT_KEYSTORE || resultCode != RESULT_OK || data == null) return;
+        String importedId = data.getStringExtra(KeyStoreManagerActivity.EXTRA_IMPORTED_ENTRY_ID);
+        if (importedId == null) return;
+        refreshKeystoreEntries();
+        if (findKeystore(importedId) == null) return;
+        if (pendingReleaseKeystoreImport) selectedReleaseKeystoreId = importedId;
+        else selectedDebugKeystoreId = importedId;
+        updateKeystoreButtonLabels();
+        binding.tvReleaseKeystoreError.setVisibility(View.GONE);
+    }
+
+    private void updateBuildModeVisibility() {
+        boolean release = binding.rbBuildRelease.isChecked();
+        binding.tvDebugKeystoreLabel.setVisibility(release ? View.GONE : View.VISIBLE);
+        binding.btnDebugKeystore.setVisibility(release ? View.GONE : View.VISIBLE);
+        binding.tvReleaseKeystoreLabel.setVisibility(release ? View.VISIBLE : View.GONE);
+        binding.btnReleaseKeystore.setVisibility(release ? View.VISIBLE : View.GONE);
+    }
+
+    private void updateKeystoreButtonLabels() {
+        if (BuildSettings.DEFAULT_DEBUG_KEYSTORE_ID.equals(selectedDebugKeystoreId)) {
+            binding.btnDebugKeystore.setText("Default debug key");
+        } else {
+            KeystoreRepository.Entry entry = findKeystore(selectedDebugKeystoreId);
+            binding.btnDebugKeystore.setText(entry == null ? "Default debug key" : entry.getName());
+        }
+        KeystoreRepository.Entry release = findKeystore(selectedReleaseKeystoreId);
+        binding.btnReleaseKeystore.setText(release == null ? "Select a keystore" : release.getName());
+    }
+
+    private void showKeystoreChooser(boolean release) {
+        refreshKeystoreEntries();
+        if (release && keystoreEntries.isEmpty()) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("No custom keystore available")
+                    .setMessage("Import a JKS file or create a certificate from Key Stores before selecting Release mode.")
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton("Import signing key", (dialog, which) -> openKeystoreImport(true))
+                    .show();
+            return;
+        }
+        ArrayList<String> labels = new ArrayList<>();
+        ArrayList<String> ids = new ArrayList<>();
+        int selected = -1;
+        if (!release) {
+            labels.add("Default debug key");
+            ids.add(BuildSettings.DEFAULT_DEBUG_KEYSTORE_ID);
+            if (BuildSettings.DEFAULT_DEBUG_KEYSTORE_ID.equals(selectedDebugKeystoreId)) selected = 0;
+        }
+        for (KeystoreRepository.Entry entry : keystoreEntries) {
+            labels.add(entry.getName() + (entry.isImported() ? " · Imported" : " · Sketchware Neo"));
+            ids.add(entry.getId());
+            String currentId = release ? selectedReleaseKeystoreId : selectedDebugKeystoreId;
+            if (entry.getId().equals(currentId)) selected = ids.size() - 1;
+        }
+        int importIndex = labels.size();
+        labels.add("Import signing key…");
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(release ? "Release signing key" : "Debug signing key")
+                .setSingleChoiceItems(labels.toArray(new String[0]), selected, (dialog, which) -> {
+                    if (which == importIndex) {
+                        dialog.dismiss();
+                        openKeystoreImport(release);
+                        return;
+                    }
+                    if (which < 0 || which >= ids.size()) return;
+                    if (release) selectedReleaseKeystoreId = ids.get(which);
+                    else selectedDebugKeystoreId = ids.get(which);
+                    updateKeystoreButtonLabels();
+                    binding.tvReleaseKeystoreError.setVisibility(View.GONE);
+                    dialog.dismiss();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
     private void observeViewModel() {
         viewModel.getRows().observe(this, rows -> {
             allRows = rows;
@@ -962,62 +1164,70 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
     }
 
     private void renderSyncUi(GradleManagerViewModel.SyncUi ui) {
+        if (ui == null) return;
         String title;
         int icon;
         int container;
         int content;
         switch (ui.status) {
+            case ANALYZING -> {
+                title = "Analyzing Gradle files";
+                icon = R.drawable.ic_mtrl_sync;
+                container = R.attr.colorSecondaryContainer;
+                content = R.attr.colorOnSecondaryContainer;
+            }
             case SYNCED -> {
                 title = "Gradle is Synced";
                 icon = R.drawable.ic_mtrl_check;
-                container = com.google.android.material.R.attr.colorPrimaryContainer;
-                content = com.google.android.material.R.attr.colorOnPrimaryContainer;
+                container = R.attr.colorPrimaryContainer;
+                content = R.attr.colorOnPrimaryContainer;
             }
             case STALE -> {
                 title = "Sync required";
                 icon = R.drawable.ic_mtrl_warning;
-                container = com.google.android.material.R.attr.colorTertiaryContainer;
-                content = com.google.android.material.R.attr.colorOnTertiaryContainer;
+                container = R.attr.colorTertiaryContainer;
+                content = R.attr.colorOnTertiaryContainer;
             }
             case SYNCING -> {
                 title = "Syncing...";
                 icon = R.drawable.ic_mtrl_sync;
-                container = com.google.android.material.R.attr.colorSecondaryContainer;
-                content = com.google.android.material.R.attr.colorOnSecondaryContainer;
+                container = R.attr.colorSecondaryContainer;
+                content = R.attr.colorOnSecondaryContainer;
             }
             case FAILED -> {
                 title = "Sync failed";
                 icon = R.drawable.ic_mtrl_cancel;
-                container = com.google.android.material.R.attr.colorErrorContainer;
-                content = com.google.android.material.R.attr.colorOnErrorContainer;
+                container = R.attr.colorErrorContainer;
+                content = R.attr.colorOnErrorContainer;
             }
             case OFFLINE -> {
                 title = "Offline";
                 icon = R.drawable.ic_mtrl_warning;
-                container = com.google.android.material.R.attr.colorErrorContainer;
-                content = com.google.android.material.R.attr.colorOnErrorContainer;
+                container = R.attr.colorErrorContainer;
+                content = R.attr.colorOnErrorContainer;
             }
             case INVALID -> {
                 title = "Invalid configuration";
                 icon = R.drawable.ic_mtrl_cancel;
-                container = com.google.android.material.R.attr.colorErrorContainer;
-                content = com.google.android.material.R.attr.colorOnErrorContainer;
+                container = R.attr.colorErrorContainer;
+                content = R.attr.colorOnErrorContainer;
             }
             default -> {
                 title = "Not synced yet";
                 icon = R.drawable.ic_mtrl_info;
-                container = com.google.android.material.R.attr.colorSurfaceContainerHighest;
-                content = com.google.android.material.R.attr.colorOnSurface;
+                container = R.attr.colorSurfaceContainerHighest;
+                content = R.attr.colorOnSurface;
             }
         }
         boolean syncing = ui.status == GradleManagerViewModel.Status.SYNCING;
+        boolean working = syncing || ui.status == GradleManagerViewModel.Status.ANALYZING;
         binding.statusTitle.setText(title);
         binding.statusMessage.setText(ui.message);
         binding.statusIcon.setImageResource(icon);
         binding.statusIcon.setBackgroundTintList(ColorStateList.valueOf(ThemeUtils.getColor(this, container)));
         binding.statusIcon.setImageTintList(ColorStateList.valueOf(ThemeUtils.getColor(this, content)));
-        binding.statusIcon.setVisibility(syncing ? View.INVISIBLE : View.VISIBLE);
-        binding.statusProgress.setVisibility(syncing ? View.VISIBLE : View.GONE);
+        binding.statusIcon.setVisibility(working ? View.INVISIBLE : View.VISIBLE);
+        binding.statusProgress.setVisibility(working ? View.VISIBLE : View.GONE);
         binding.statusAgp.setText(ui.agpVersion != null ? "AGP " + ui.agpVersion : "AGP n/a");
         binding.statusEngine.setText("In-app build");
 
@@ -1046,7 +1256,9 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
         custom.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         MenuItem log = menu.add(Menu.NONE, MENU_LOG, Menu.NONE, "Sync log");
         log.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
-        MenuItem reset = menu.add(Menu.NONE, MENU_RESET, Menu.NONE, "Reset Configuration");
+        MenuItem pull = menu.add(Menu.NONE, MENU_PULL, Menu.NONE, "Pull Gradle file updates");
+        pull.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+        MenuItem reset = menu.add(Menu.NONE, MENU_RESET, Menu.NONE, "Reset Gradle files");
         reset.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         return true;
     }
@@ -1086,6 +1298,10 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
                 showTextDialog("Sync log", log == null || log.isEmpty() ? "No sync has run in this session." : log);
                 return true;
             }
+            case MENU_PULL -> {
+                showPullDialog();
+                return true;
+            }
             case MENU_RESET -> {
                 showResetDialog();
                 return true;
@@ -1094,50 +1310,93 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
         return super.onOptionsItemSelected(item);
     }
 
+    private boolean canModifyGradleFiles() {
+        if (viewModel != null && viewModel.isRunning()) {
+            SketchwareUtil.toast("Wait for the running Gradle sync to finish");
+            return false;
+        }
+        return true;
+    }
+
     private boolean isCustomGradleEnabled() {
         return projectSettings.getValue(ProjectSettings.SETTING_ENABLE_CUSTOM_GRADLE, ProjectSettings.SETTING_GENERIC_VALUE_FALSE)
                 .equals(ProjectSettings.SETTING_GENERIC_VALUE_TRUE);
     }
 
     private void setCustomGradleEnabled(boolean enabled) {
+        if (!canModifyGradleFiles()) return;
+        if (enabled && !ensureGradleFilesExist(false)) return;
         projectSettings.setValue(ProjectSettings.SETTING_ENABLE_CUSTOM_GRADLE,
                 enabled ? ProjectSettings.SETTING_GENERIC_VALUE_TRUE : ProjectSettings.SETTING_GENERIC_VALUE_FALSE);
         if (enabled) {
-            ensureGradleFilesExist(false);
             SketchwareUtil.toast("Custom Gradle enabled");
         } else {
             SketchwareUtil.toast("Using default generated configurations");
         }
+        updateGradleModeSubtitle();
         invalidateOptionsMenu();
         viewModel.reload();
     }
 
+    private void showPullDialog() {
+        if (!canModifyGradleFiles()) return;
+        if (anyDirty()) {
+            stashEditor();
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("Pull Gradle file updates?")
+                    .setMessage("Reload the saved custom Gradle files from project storage? Unsaved editor changes will be discarded. When Custom Gradle is off, these files remain drafts and do not affect builds.")
+                    .setPositiveButton("Pull", (dialog, which) -> pullGradleFiles())
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+        pullGradleFiles();
+    }
+
+    private void pullGradleFiles() {
+        if (!canModifyGradleFiles()) return;
+        if (!ensureGradleFilesExist(false)) return;
+        buffers.clear();
+        saved.clear();
+        loadFile(currentFile, true);
+        viewModel.reload();
+        SketchwareUtil.toast("Gradle files reloaded from project storage");
+    }
+
     private void showResetDialog() {
+        if (!canModifyGradleFiles()) return;
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Reset Gradle Configuration?")
-                .setMessage("This will delete your customized Gradle files and revert to the default Sketchware build configurations.\n\nA backup of your current files will be created first. If the backup fails, nothing is deleted.")
+                .setTitle("Reset Gradle files?")
+                .setMessage("This permanently deletes the project's custom Gradle files and restores the default files. No backup will be created. This action cannot be undone.")
                 .setPositiveButton("Reset", (dialog, which) -> resetConfiguration())
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
     private void resetConfiguration() {
-        String backupPath = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + sc_id + "/backup_gradle_" + System.currentTimeMillis() + "/";
-        File source = new File(customGradleDir);
-        try {
-            if (source.exists()) backupDirectory(source, new File(backupPath));
-        } catch (IOException e) {
-            SketchwareUtil.showAnErrorOccurredDialog(this, "Backup failed, nothing was deleted: " + e.getMessage());
-            return;
-        }
+        if (!canModifyGradleFiles()) return;
         FileUtil.deleteFile(customGradleDir);
         projectSettings.setValue(ProjectSettings.SETTING_ENABLE_CUSTOM_GRADLE, ProjectSettings.SETTING_GENERIC_VALUE_FALSE);
         buffers.clear();
         saved.clear();
+        if (!ensureGradleFilesExist(true)) return;
+        updateGradleModeSubtitle();
         invalidateOptionsMenu();
         loadFile(FILE_APP_BUILD, true);
         viewModel.reload();
-        SketchwareUtil.toast("Gradle configurations reset. Backup saved to: " + backupPath);
+        SketchwareUtil.toast("Gradle files reset to defaults");
+    }
+
+    private void saveCurrentFileAndAskToSync() {
+        if (!canModifyGradleFiles()) return;
+        stashEditor();
+        if (!saveFile(currentFile, true)) return;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("File saved")
+                .setMessage("Would you like to sync Gradle now?")
+                .setPositiveButton("Sync now", (dialog, which) -> requestSync(null))
+                .setNegativeButton("Not now", null)
+                .show();
     }
 
     private String getDefaultContent(String fileName) {
@@ -1147,10 +1406,12 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
             case FILE_APP_BUILD: {
                 String targetSdk = projectSettings.getValue(ProjectSettings.SETTING_TARGET_SDK_VERSION, String.valueOf(VAR_DEFAULT_TARGET_SDK_VERSION));
                 boolean viewBindingEnabled = projectSettings.getValue(ProjectSettings.SETTING_ENABLE_VIEWBINDING, ProjectSettings.SETTING_GENERIC_VALUE_FALSE).equals(ProjectSettings.SETTING_GENERIC_VALUE_TRUE);
-                return Lx.getBuildGradleString(VAR_DEFAULT_TARGET_SDK_VERSION, VAR_DEFAULT_MIN_SDK_VERSION, targetSdk, yqInstance != null ? yqInstance.N : new a.a.a.jq(), viewBindingEnabled);
+                boolean buildConfigEnabled = yqInstance == null || !yqInstance.hasUserBuildConfigSource();
+                return Lx.getBuildGradleString(projectSettings.getCompileSdkVersion(), VAR_DEFAULT_MIN_SDK_VERSION,
+                        targetSdk, yqInstance != null ? yqInstance.N : new jq(), viewBindingEnabled, buildConfigEnabled);
             }
             case FILE_BUILD:
-                return Lx.c("8.12.0", "4.4.3");
+                return Lx.c(BuildToolVersions.getSelectedAgpVersion(this), "4.4.3");
 
             case FILE_SETTINGS:
                 return Lx.a();
@@ -1177,33 +1438,30 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
         }
     }
 
-    private void ensureGradleFilesExist(boolean forceOverwrite) {
+    private boolean ensureGradleFilesExist(boolean forceOverwrite) {
         FileUtil.makeDir(customGradleDir);
         for (String fileName : gradleFiles) {
             String path = customGradleDir + fileName;
             boolean needsWrite = forceOverwrite || !FileUtil.isExistFile(path) || FileUtil.readFile(path).trim().isEmpty();
-            if (needsWrite) {
-                FileUtil.writeFile(path, getDefaultContent(fileName));
+            if (needsWrite && !writeGradleContent(path, getDefaultContent(fileName))) {
+                SketchwareUtil.toastError("Could not prepare " + displayName(fileName));
+                return false;
+            }
+            if (!new File(path).isFile()) {
+                SketchwareUtil.toastError("Could not find " + displayName(fileName));
+                return false;
             }
         }
+        return true;
     }
 
-    private void backupDirectory(File source, File target) throws IOException {
-        if (source.isDirectory()) {
-            if (!target.exists()) target.mkdirs();
-            String[] children = source.list();
-            if (children != null) {
-                for (String child : children) backupDirectory(new File(source, child), new File(target, child));
-            }
-        } else {
-            File parent = target.getParentFile();
-            if (parent != null && !parent.exists()) parent.mkdirs();
-            try (FileInputStream in = new FileInputStream(source);
-                 FileOutputStream out = new FileOutputStream(target)) {
-                byte[] buf = new byte[4096];
-                int len;
-                while ((len = in.read(buf)) > 0) out.write(buf, 0, len);
-            }
-        }
+    private boolean writeGradleContent(String path, String content) {
+        if (content == null) return false;
+        FileUtil.writeFile(path, content);
+        File target = new File(path);
+        return target.isFile()
+                && target.length() == content.getBytes(StandardCharsets.UTF_8).length
+                && FileUtil.readFileIfExist(path).equals(content);
     }
+
 }

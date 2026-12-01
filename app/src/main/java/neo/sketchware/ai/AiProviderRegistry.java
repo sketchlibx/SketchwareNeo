@@ -10,6 +10,7 @@ import neo.sketchware.ai.providers.GeminiProvider;
 import neo.sketchware.ai.providers.GrokProvider;
 import neo.sketchware.ai.providers.LocalProvider;
 import neo.sketchware.ai.providers.NvidiaProvider;
+import neo.sketchware.ai.providers.NativeLocalProvider;
 import neo.sketchware.ai.providers.OpenAiProvider;
 
 public final class AiProviderRegistry {
@@ -25,6 +26,7 @@ public final class AiProviderRegistry {
         register(new DeepSeekProvider());
         register(new CustomEndpointProvider());
         register(new LocalProvider());
+        register(new NativeLocalProvider());
     }
 
     private AiProviderRegistry() {}

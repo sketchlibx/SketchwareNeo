@@ -12,7 +12,13 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.util.Locale;
+
 import androidx.annotation.NonNull;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.besome.sketch.lib.base.PaletteAwareAppCompatActivity;
 import androidx.viewpager.widget.PagerAdapter;
 import androidx.viewpager.widget.ViewPager;
@@ -25,6 +31,7 @@ import pro.sketchware.R;
 import pro.sketchware.utility.ThemeUtils;
 
 public class OnboardingActivity extends PaletteAwareAppCompatActivity {
+    public static final String EXTRA_MAIN_INTENT = "onboarding_main_intent";
     private static final String PREFS_NAME = "onboarding";
     private static final String KEY_COMPLETED = "completed";
 
@@ -56,7 +63,16 @@ public class OnboardingActivity extends PaletteAwareAppCompatActivity {
             finish();
             return;
         }
-        setContentView(createContent());
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        View content = createContent();
+        setContentView(content);
+        ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(dp(24) + bars.left, dp(18) + bars.top,
+                    dp(24) + bars.right, dp(24) + bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
         pager.setAdapter(new OnboardingPagerAdapter());
         pager.addOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
             @Override
@@ -68,7 +84,7 @@ public class OnboardingActivity extends PaletteAwareAppCompatActivity {
     }
 
     private View createContent() {
-        int surface = color(com.google.android.material.R.attr.colorSurface);
+        int surface = color(R.attr.colorSurface);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(surface);
@@ -86,7 +102,7 @@ public class OnboardingActivity extends PaletteAwareAppCompatActivity {
         header.addView(brand, new LinearLayout.LayoutParams(0, dp(48), 1f));
 
         MaterialButton skipButton = new MaterialButton(this, null,
-                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+                R.attr.materialButtonOutlinedStyle);
         skipButton.setText("Skip");
         skipButton.setMinHeight(dp(40));
         skipButton.setInsetTop(0);
@@ -110,7 +126,7 @@ public class OnboardingActivity extends PaletteAwareAppCompatActivity {
         root.addView(pageIndicator, indicatorParams);
 
         signInButton = new MaterialButton(this, null,
-                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+                R.attr.materialButtonOutlinedStyle);
         signInButton.setText("Sign in with Google");
         signInButton.setIconResource(R.drawable.ic_mtrl_cloud);
         signInButton.setOnClickListener(v -> openGoogleSignIn());
@@ -140,12 +156,12 @@ public class OnboardingActivity extends PaletteAwareAppCompatActivity {
         MaterialCardView iconCard = new MaterialCardView(this);
         iconCard.setRadius(dp(32));
         iconCard.setCardElevation(0);
-        iconCard.setCardBackgroundColor(color(com.google.android.material.R.attr.colorPrimaryContainer));
+        iconCard.setCardBackgroundColor(color(R.attr.colorPrimaryContainer));
         FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(dp(144), dp(144));
         FrameLayout iconFrame = new FrameLayout(this);
         ImageView icon = new ImageView(this);
         icon.setImageResource(ICONS[position]);
-        icon.setColorFilter(color(com.google.android.material.R.attr.colorOnPrimaryContainer));
+        icon.setColorFilter(color(R.attr.colorOnPrimaryContainer));
         icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         FrameLayout.LayoutParams imageParams = new FrameLayout.LayoutParams(dp(88), dp(88), Gravity.CENTER);
         iconFrame.addView(icon, imageParams);
@@ -168,7 +184,7 @@ public class OnboardingActivity extends PaletteAwareAppCompatActivity {
         title.setText(TITLES[position]);
         title.setTextSize(26);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setTextColor(color(com.google.android.material.R.attr.colorOnSurface));
+        title.setTextColor(color(R.attr.colorOnSurface));
         title.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -192,7 +208,7 @@ public class OnboardingActivity extends PaletteAwareAppCompatActivity {
 
     private void updatePageControls(int position) {
         if (pageIndicator == null || nextButton == null || signInButton == null) return;
-        pageIndicator.setText(position == 0 ? "●  ○  ○" : position == 1 ? "○  ●  ○" : "○  ○  ●");
+        pageIndicator.setText(String.format(Locale.getDefault(), "%02d / %02d", position + 1, TITLES.length));
         boolean lastPage = position == TITLES.length - 1;
         signInButton.setVisibility(lastPage ? View.VISIBLE : View.GONE);
         nextButton.setText(lastPage ? "Get started" : "Next");
@@ -200,13 +216,24 @@ public class OnboardingActivity extends PaletteAwareAppCompatActivity {
 
     private void openGoogleSignIn() {
         markCompleted();
+        startActivity(createMainActivityIntent());
         startActivity(new Intent(this, CloudBackupManagerActivity.class));
         finish();
     }
 
     private void completeOnboarding() {
         markCompleted();
+        startActivity(createMainActivityIntent());
         finish();
+    }
+
+    @SuppressWarnings("deprecation")
+    private Intent createMainActivityIntent() {
+        Intent intent = getIntent().getParcelableExtra(EXTRA_MAIN_INTENT);
+        if (intent == null) intent = new Intent(this, MainActivity.class);
+        else intent.setClass(this, MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return intent;
     }
 
     private boolean isCompleted() {

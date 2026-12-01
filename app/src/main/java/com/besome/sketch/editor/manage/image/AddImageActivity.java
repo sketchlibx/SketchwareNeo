@@ -36,9 +36,12 @@ import a.a.a.uq;
 import a.a.a.yy;
 import mod.hey.studios.util.Helper;
 import pro.sketchware.R;
+import pro.sketchware.databinding.ManageImageAddBinding;
 import pro.sketchware.utility.SketchwareUtil;
 
 public class AddImageActivity extends BaseDialogActivity implements View.OnClickListener {
+    private ManageImageAddBinding binding;
+
     private ArrayList<ProjectResourceBean> existingImages;
     private TextView tv_add_photo;
     private ImageView preview;
@@ -63,6 +66,8 @@ public class AddImageActivity extends BaseDialogActivity implements View.OnClick
     private String dir_path = "";
     private boolean editing = false;
     private ProjectResourceBean image = null;
+    // Keeps the resource name before editing so the manager can locate the original row.
+    private String originalImageName = "";
 
     @Override
     protected void onSaveInstanceState(Bundle outState) {
@@ -166,7 +171,8 @@ public class AddImageActivity extends BaseDialogActivity implements View.OnClick
         super.onCreate(bundle);
         e(getString(R.string.design_manager_image_title_add_image));
         d(getString(R.string.common_word_save));
-        setContentView(R.layout.manage_image_add);
+        binding = ManageImageAddBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
         Intent intent = getIntent();
         existingImages = intent.getParcelableArrayListExtra("images");
         sc_id = intent.getStringExtra("sc_id");
@@ -174,18 +180,19 @@ public class AddImageActivity extends BaseDialogActivity implements View.OnClick
         image = intent.getParcelableExtra("edit_target");
         if (image != null) {
             editing = true;
+            originalImageName = image.resName;
         }
-        layout_img_inform = findViewById(R.id.layout_img_inform);
-        layout_img_modify = findViewById(R.id.layout_img_modify);
-        chk_collection = findViewById(R.id.chk_collection);
-        tv_desc = findViewById(R.id.tv_desc);
-        tv_imgcnt = findViewById(R.id.tv_imgcnt);
-        tv_add_photo = findViewById(R.id.tv_add_photo);
-        preview = findViewById(R.id.img_selected);
-        ImageView img_rotate = findViewById(R.id.img_rotate);
-        ImageView img_vertical = findViewById(R.id.img_vertical);
-        ImageView img_horizontal = findViewById(R.id.img_horizontal);
-        ed_input = findViewById(R.id.ed_input);
+        layout_img_inform = binding.layoutImgInform;
+        layout_img_modify = binding.layoutImgModify;
+        chk_collection = binding.chkCollection;
+        tv_desc = binding.tvDesc;
+        tv_imgcnt = binding.tvImgcnt;
+        tv_add_photo = binding.tvAddPhoto;
+        preview = binding.imgSelected;
+        ImageView img_rotate = binding.imgRotate;
+        ImageView img_vertical = binding.imgVertical;
+        ImageView img_horizontal = binding.imgHorizontal;
+        ed_input = binding.edInput;
         ed_input_edittext = ed_input.getEditText();
         ed_input_edittext.setPrivateImeOptions("defaultInputmode=english;");
         ed_input.setHint(getString(R.string.design_manager_image_hint_enter_image_name));
@@ -219,7 +226,7 @@ public class AddImageActivity extends BaseDialogActivity implements View.OnClick
             O = new PB(this, ed_input.getTextInputLayout(), uq.b, getReservedImageNames(), image.resName);
             O.a(1);
             ed_input_edittext.setText(image.resName);
-            ed_input_edittext.setEnabled(false);
+            ed_input_edittext.setEnabled(true);
             chk_collection.setEnabled(false);
             tv_add_photo.setVisibility(View.GONE);
             if (image.savedPos == 0) {
@@ -377,6 +384,7 @@ public class AddImageActivity extends BaseDialogActivity implements View.OnClick
             intent.putExtra("sc_id", activity.sc_id);
             if (activity.editing) {
                 intent.putExtra("image", activity.image);
+                intent.putExtra("original_name", activity.originalImageName);
             } else {
                 intent.putExtra("images", activity.images);
             }
@@ -404,12 +412,14 @@ public class AddImageActivity extends BaseDialogActivity implements View.OnClick
                         activity.images.add(image);
                     } else if (!activity.B) {
                         var image = activity.image;
+                        image.resName = Helper.getText(activity.ed_input_edittext).trim();
                         image.rotate = activity.imageRotationDegrees;
                         image.flipHorizontal = activity.imageScaleX;
                         image.flipVertical = activity.imageScaleY;
                         image.isEdited = true;
                     } else {
                         var image = activity.image;
+                        image.resName = Helper.getText(activity.ed_input_edittext).trim();
                         image.resFullName = activity.imageFilePath;
                         image.savedPos = 1;
                         image.rotate = activity.imageRotationDegrees;

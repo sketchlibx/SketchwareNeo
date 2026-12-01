@@ -3,7 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?android:colorBackground"
+    android:background="?attr/colorSurface"
     android:orientation="vertical">
 
     <TextView
@@ -82,7 +82,7 @@
                     android:scrollHorizontally="true"
                     android:singleLine="true"
                     android:textAppearance="?attr/textAppearanceBodyLarge"
-                    android:textColor="?attr/colorPrimary"
+                    android:textColor="?attr/colorOnSurface"
                     tools:text="Sketchware Neo v6.4" />
 
                 <TextView
@@ -93,6 +93,7 @@
                     android:paddingHorizontal="8dp"
                     android:paddingBottom="8dp"
                     android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     tools:text="Released on: ----- (= never ¯\\_(ツ)_/¯)" />
             </LinearLayout>
 

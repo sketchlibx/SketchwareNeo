@@ -40,6 +40,17 @@
             android:paddingTop="8dp"
             android:paddingBottom="24dp">
 
+            <TextView
+                android:id="@+id/tv_native_tools_header"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_marginBottom="8dp"
+                android:text="Native compiler"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                android:textColor="?attr/colorPrimary"
+                android:textStyle="bold" />
+
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/card_enable_tools"
                 android:layout_width="match_parent"

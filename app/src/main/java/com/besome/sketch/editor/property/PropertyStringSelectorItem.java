@@ -59,6 +59,7 @@ public class PropertyStringSelectorItem extends RelativeLayout implements View.O
                     break;
 
                 case "property_scale_type":
+                case "property_lottie_scale_type":
                     icon = R.drawable.ic_mtrl_enlarge;
                     break;
             }
@@ -129,6 +130,9 @@ public class PropertyStringSelectorItem extends RelativeLayout implements View.O
             case "property_ad_size" -> sq.k;
             case "property_indeterminate" -> sq.l;
             case "property_scale_type" -> sq.j;
+            case "property_lottie_scale_type" -> new String[]{
+                    "fitXY", "fitStart", "fitCenter", "fitEnd", "center", "centerCrop", "centerInside"
+            };
             default -> null;
         };
 

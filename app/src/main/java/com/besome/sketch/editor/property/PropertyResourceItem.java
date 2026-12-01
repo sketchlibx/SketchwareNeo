@@ -47,6 +47,7 @@ import pro.sketchware.R;
 import pro.sketchware.databinding.ImagePickerItemBinding;
 import pro.sketchware.databinding.SearchWithRecyclerViewBinding;
 import pro.sketchware.utility.FilePathUtil;
+import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SvgUtils;
 
 public class PropertyResourceItem extends RelativeLayout implements View.OnClickListener {
@@ -92,6 +93,8 @@ public class PropertyResourceItem extends RelativeLayout implements View.OnClick
                 m = R.drawable.ic_mtrl_image;
             } else if ("property_background_resource".equals(b)) {
                 m = R.drawable.ic_mtrl_background_dots;
+            } else if ("property_material_switch_thumb_icon".equals(b)) {
+                m = R.drawable.ic_mtrl_switch;
             }
             if (l.getVisibility() == VISIBLE) {
                 ((ImageView) findViewById(R.id.img_icon)).setImageResource(m);
@@ -151,8 +154,12 @@ public class PropertyResourceItem extends RelativeLayout implements View.OnClick
         if (file != null && file.exists()) {
             if (file.getName().endsWith(".xml")) {
                 if (isVectorXml(file)) {
-                    String drawableName = file.getName().replaceFirst("\\.xml$", "");
-                    svgUtils.loadImage(g, fpu.getSvgFullPath(a, drawableName));
+                    try {
+                        new VectorDrawableLoader().setImageVectorFromFile(g, file.getAbsolutePath());
+                    } catch (Exception vectorError) {
+                        String drawableName = file.getName().replaceFirst("\\.xml$", "");
+                        svgUtils.loadImage(g, fpu.getSvgFullPath(a, drawableName));
+                    }
                 } else {
                     Drawable preview = inflateShapeDrawable(file);
                     if (preview != null) g.setImageDrawable(preview);
@@ -245,6 +252,7 @@ public class PropertyResourceItem extends RelativeLayout implements View.OnClick
         } catch (RuntimeException ignored) {
             // Project raster resources remain available when vector discovery fails.
         }
+        images.addAll(findDrawableImages());
         java.util.LinkedHashSet<String> uniqueImages = new java.util.LinkedHashSet<>();
         for (String image : images) {
             if (image != null && !image.trim().isEmpty() && !"NONE".equalsIgnoreCase(image)) uniqueImages.add(image);
@@ -288,13 +296,13 @@ public class PropertyResourceItem extends RelativeLayout implements View.OnClick
             toggleParams.setMargins(dp8, dp8, dp8, dp8);
             toggleGroup.setLayoutParams(toggleParams);
 
-            MaterialButton imagesButton = new MaterialButton(getContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            MaterialButton imagesButton = new MaterialButton(getContext());
             imagesButton.setText("Images");
             imagesButton.setId(View.generateViewId());
             imagesButton.setCheckable(true);
             imagesButton.setChecked(true);
 
-            MaterialButton shapesButton = new MaterialButton(getContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            MaterialButton shapesButton = new MaterialButton(getContext());
             shapesButton.setText("Shapes");
             shapesButton.setId(View.generateViewId());
             shapesButton.setCheckable(true);
@@ -337,6 +345,42 @@ public class PropertyResourceItem extends RelativeLayout implements View.OnClick
                 .show();
     }
 
+    private ArrayList<String> findDrawableImages() {
+        ArrayList<String> names = new ArrayList<>();
+        File resourceDirectory = new File(FileUtil.getExternalStorageDir()
+                + "/.sketchware/data/" + a + "/files/resource/");
+        File[] drawableDirectories = resourceDirectory.listFiles();
+        if (drawableDirectories == null) return names;
+
+        java.util.LinkedHashSet<String> unique = new java.util.LinkedHashSet<>();
+        for (File directory : drawableDirectories) {
+            if (!directory.isDirectory() || !directory.getName().startsWith("drawable")) continue;
+            ArrayList<String> paths = new ArrayList<>();
+            FileUtil.listDir(directory.getAbsolutePath(), paths);
+            for (String path : paths) {
+                File file = new File(path);
+                if (!file.isFile() || file.length() == 0) continue;
+                String lower = file.getName().toLowerCase(java.util.Locale.ROOT);
+                String name;
+                if (lower.endsWith(".xml")) {
+                    if (!isVectorXml(file)) continue;
+                    name = file.getName().substring(0, file.getName().length() - 4);
+                } else if (lower.endsWith(".png") || lower.endsWith(".jpg")
+                        || lower.endsWith(".jpeg") || lower.endsWith(".webp")
+                        || lower.endsWith(".gif") || lower.endsWith(".bmp")) {
+                    int dot = file.getName().lastIndexOf('.');
+                    name = dot > 0 ? file.getName().substring(0, dot) : file.getName();
+                    if (name.endsWith(".9")) name = name.substring(0, name.length() - 2);
+                } else {
+                    continue;
+                }
+                if (!name.isEmpty() && !"none".equalsIgnoreCase(name)) unique.add(name);
+            }
+        }
+        names.addAll(unique);
+        return names;
+    }
+
     private static final java.util.Set<String> KNOWN_SHAPE_ROOT_TAGS = new java.util.HashSet<>(Arrays.asList(
             "shape", "selector", "layer-list", "ripple", "inset", "clip",
             "animated-selector", "level-list", "rotate", "scale", "animated-rotate"
@@ -345,7 +389,7 @@ public class PropertyResourceItem extends RelativeLayout implements View.OnClick
     private ArrayList<String> findShapeDrawables() {
         ArrayList<String> shapeNames = new ArrayList<>();
         try {
-            File drawableDir = new File(pro.sketchware.utility.FileUtil.getExternalStorageDir()
+            File drawableDir = new File(FileUtil.getExternalStorageDir()
                     + "/.sketchware/data/" + a + "/files/resource/drawable/");
             File[] files = drawableDir.listFiles();
             if (files == null) return shapeNames;
@@ -600,10 +644,25 @@ public class PropertyResourceItem extends RelativeLayout implements View.OnClick
         } catch (Exception ignored) {
         }
 
-        File direct = new File(pro.sketchware.utility.FileUtil.getExternalStorageDir()
-                + "/.sketchware/data/" + a + "/files/resource/drawable/" + resourceName + ".xml");
+        File resourceDirectory = new File(FileUtil.getExternalStorageDir()
+                + "/.sketchware/data/" + a + "/files/resource/");
+        File direct = new File(resourceDirectory, "drawable/" + resourceName + ".xml");
         if (direct.exists() && direct.length() > 0) return direct;
 
+        File[] drawableDirectories = resourceDirectory.listFiles();
+        if (drawableDirectories == null) return null;
+        String[] extensions = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".xml"};
+        for (File directory : drawableDirectories) {
+            if (!directory.isDirectory() || !directory.getName().startsWith("drawable")) continue;
+            for (String extension : extensions) {
+                File candidate = new File(directory, resourceName + extension);
+                if (candidate.isFile() && candidate.length() > 0) return candidate;
+                if (".png".equals(extension)) {
+                    candidate = new File(directory, resourceName + ".9.png");
+                    if (candidate.isFile() && candidate.length() > 0) return candidate;
+                }
+            }
+        }
         return null;
     }
 
@@ -627,8 +686,12 @@ public class PropertyResourceItem extends RelativeLayout implements View.OnClick
                 if (file != null && file.exists()) {
                     if (file.getName().endsWith(".xml")) {
                         if (isVectorXml(file)) {
-                            String drawableName = file.getName().replaceFirst("\\.xml$", "");
-                            svgUtils.loadImage(imageView, fpu.getSvgFullPath(a, drawableName));
+                            try {
+                                new VectorDrawableLoader().setImageVectorFromFile(imageView, file.getAbsolutePath());
+                            } catch (Exception vectorError) {
+                                String drawableName = file.getName().replaceFirst("\\.xml$", "");
+                                svgUtils.loadImage(imageView, fpu.getSvgFullPath(a, drawableName));
+                            }
                         } else {
                             Drawable shapeDrawable = inflateShapeDrawable(file);
                             if (shapeDrawable != null) {

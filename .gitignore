@@ -67,4 +67,5 @@ fastlane/readme.md
 /actions-runner
 release/
 
-/.acside/
+/.acside/app/.cxx/
+/app/.cxx/

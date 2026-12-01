@@ -7,8 +7,12 @@ import android.text.TextUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.net.URL;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -37,6 +41,78 @@ public class LocalProvider implements AiProvider {
     private static final ExecutorService EXECUTOR = Executors.newCachedThreadPool();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
+    public interface ModelDiscoveryCallback {
+        void onSuccess(List<String> models);
+        void onFailure(String message);
+    }
+
+    public static void discoverModels(String configuredEndpoint, String apiKey, ModelDiscoveryCallback callback) {
+        if (callback == null) return;
+        EXECUTOR.execute(() -> {
+            try {
+                String base = serverBase(configuredEndpoint);
+                Map<String, String> headers = new HashMap<>();
+                if (!TextUtils.isEmpty(apiKey)) headers.put("Authorization", "Bearer " + apiKey.trim());
+                boolean preferOllama = isOllamaAddress(configuredEndpoint);
+                String firstUrl = base + (preferOllama ? "/api/tags" : "/v1/models");
+                String secondUrl = base + (preferOllama ? "/v1/models" : "/api/tags");
+                String response;
+                try {
+                    response = AiHttpUtil.get(firstUrl, headers);
+                } catch (Exception firstError) {
+                    response = AiHttpUtil.get(secondUrl, headers);
+                }
+                JSONObject json = new JSONObject(response);
+                LinkedHashSet<String> unique = new LinkedHashSet<>();
+                JSONArray data = json.optJSONArray("data");
+                if (data != null) {
+                    for (int i = 0; i < data.length(); i++) {
+                        JSONObject item = data.optJSONObject(i);
+                        if (item == null) continue;
+                        String id = item.optString("id", item.optString("name", "")).trim();
+                        if (!id.isEmpty()) unique.add(id);
+                    }
+                }
+                JSONArray models = json.optJSONArray("models");
+                if (models != null) {
+                    for (int i = 0; i < models.length(); i++) {
+                        JSONObject item = models.optJSONObject(i);
+                        if (item == null) continue;
+                        String id = item.optString("name", item.optString("model", "")).trim();
+                        if (!id.isEmpty()) unique.add(id);
+                    }
+                }
+                if (unique.isEmpty()) throw new IllegalStateException("The local server responded, but did not return any model IDs. Load a model in the server and try again.");
+                List<String> result = new ArrayList<>(unique);
+                MAIN_HANDLER.post(() -> callback.onSuccess(result));
+            } catch (Exception e) {
+                String message = e.getMessage();
+                MAIN_HANDLER.post(() -> callback.onFailure(TextUtils.isEmpty(message) ? "Could not discover local models." : message));
+            }
+        });
+    }
+
+    private static String serverBase(String configuredEndpoint) throws Exception {
+        String value = TextUtils.isEmpty(configuredEndpoint) ? DEFAULT_ENDPOINT : configuredEndpoint.trim();
+        while (value.endsWith("/")) value = value.substring(0, value.length() - 1);
+        String[] suffixes = {"/v1/chat/completions", "/chat/completions", "/api/chat", "/api/tags", "/v1/models", "/v1"};
+        for (String suffix : suffixes) if (value.endsWith(suffix)) return value.substring(0, value.length() - suffix.length());
+        URL parsed = new URL(value);
+        return parsed.getProtocol() + "://" + parsed.getAuthority();
+    }
+
+    private static boolean isOllamaAddress(String configuredEndpoint) {
+        if (TextUtils.isEmpty(configuredEndpoint)) return true;
+        String value = configuredEndpoint.trim().toLowerCase(java.util.Locale.ROOT);
+        if (value.endsWith("/api/chat") || value.endsWith("/api/tags")) return true;
+        try {
+            URL parsed = new URL(value);
+            return parsed.getPort() == 11434 && !value.contains("/v1/");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     @Override
     public String getProviderId() {
         return "local";
@@ -44,7 +120,7 @@ public class LocalProvider implements AiProvider {
 
     @Override
     public String getProviderName() {
-        return "Local / Self-hosted";
+        return "Self-hosted API";
     }
 
     @Override

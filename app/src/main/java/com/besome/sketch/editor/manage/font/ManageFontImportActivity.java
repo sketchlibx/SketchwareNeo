@@ -29,6 +29,7 @@ import a.a.a.uq;
 import mod.hey.studios.util.Helper;
 import pro.sketchware.R;
 import pro.sketchware.databinding.ManageFontImportBinding;
+import pro.sketchware.databinding.ManageImportListItemBinding;
 
 @SuppressLint("NotifyDataSetChanged")
 public class ManageFontImportActivity extends BaseAppCompatActivity implements View.OnClickListener {
@@ -178,7 +179,7 @@ public class ManageFontImportActivity extends BaseAppCompatActivity implements V
                 nameValidator.a(1);
             }
         });
-        Button btnDecide = findViewById(R.id.btn_decide);
+        Button btnDecide = binding.btnDecide;
         btnDecide.setText(R.string.design_manager_change_name_button);
         btnDecide.setOnClickListener(this);
     }
@@ -253,7 +254,9 @@ public class ManageFontImportActivity extends BaseAppCompatActivity implements V
         @Override
         @NonNull
         public ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
-            return new ViewHolder(LayoutInflater.from(parent.getContext()).inflate(R.layout.manage_import_list_item, parent, false));
+            ManageImportListItemBinding row = ManageImportListItemBinding.inflate(
+                    LayoutInflater.from(parent.getContext()), parent, false);
+            return new ViewHolder(row);
         }
 
         public class ViewHolder extends RecyclerView.ViewHolder {
@@ -262,12 +265,12 @@ public class ManageFontImportActivity extends BaseAppCompatActivity implements V
             public ImageView img;
             public TextView tvName;
 
-            public ViewHolder(View itemView) {
-                super(itemView);
-                layoutItem = itemView.findViewById(R.id.layout_item);
-                imgConflict = itemView.findViewById(R.id.img_conflict);
-                img = itemView.findViewById(R.id.img);
-                tvName = itemView.findViewById(R.id.tv_name);
+            public ViewHolder(ManageImportListItemBinding row) {
+                super(row.getRoot());
+                layoutItem = row.layoutItem;
+                imgConflict = row.imgConflict;
+                img = row.img;
+                tvName = row.tvName;
                 img.setOnClickListener(view -> {
                     if (!mB.a()) {
                         selectedItem = getLayoutPosition();

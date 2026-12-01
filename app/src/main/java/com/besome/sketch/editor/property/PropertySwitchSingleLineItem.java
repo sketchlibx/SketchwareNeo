@@ -83,6 +83,15 @@ public class PropertySwitchSingleLineItem extends LinearLayout implements View.O
                 case "property_collapsing_title_enabled":
                     icon = R.drawable.ic_property_collapsing_toolbar;
                     break;
+                case "property_lottie_loop":
+                    icon = R.drawable.ic_mtrl_refresh;
+                    break;
+                case "property_lottie_auto_play":
+                    icon = R.drawable.ic_mtrl_circle_play;
+                    break;
+                case "property_material_switch_use_theme_colors":
+                    icon = R.drawable.ic_mtrl_palette;
+                    break;
             }
             if (propertyMenuItem.getVisibility() == VISIBLE) {
                 ((ImageView) findViewById(R.id.img_icon)).setImageResource(icon);

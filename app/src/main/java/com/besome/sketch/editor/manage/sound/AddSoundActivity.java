@@ -24,6 +24,8 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Optional;
@@ -38,10 +40,13 @@ import a.a.a.yy;
 import mod.hey.studios.util.Helper;
 import mod.jbk.util.LogUtil;
 import pro.sketchware.R;
+import pro.sketchware.databinding.ManageSoundAddBinding;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
 
 public class AddSoundActivity extends BaseDialogActivity implements View.OnClickListener {
+    private ManageSoundAddBinding binding;
+
     private static final int REQUEST_CODE_SOUND_PICKER = 218;
 
     private CheckBox addToCollection;
@@ -103,7 +108,8 @@ public class AddSoundActivity extends BaseDialogActivity implements View.OnClick
         if (requestCode == REQUEST_CODE_SOUND_PICKER && selectFile != null) {
             selectFile.setEnabled(true);
             Uri intentData;
-            if (resultCode == Activity.RESULT_OK && (intentData = data.getData()) != null) {
+            if (resultCode == Activity.RESULT_OK && data != null && (intentData = data.getData()) != null) {
+                editingSound = false;
                 playSound(intentData);
             }
         }
@@ -128,7 +134,8 @@ public class AddSoundActivity extends BaseDialogActivity implements View.OnClick
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.manage_sound_add);
+        binding = ManageSoundAddBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
         e(getString(R.string.design_manager_sound_title_add_sound));
         d(getString(R.string.common_word_save));
         b(getString(R.string.common_word_cancel));
@@ -138,19 +145,19 @@ public class AddSoundActivity extends BaseDialogActivity implements View.OnClick
         sc_id = intent.getStringExtra("sc_id");
         soundsDirectory = intent.getStringExtra("dir_path");
         int requestCode = intent.getIntExtra("request_code", -1);
-        nowPlayingFilename = findViewById(R.id.file_name);
-        nowPlayingProgress = findViewById(R.id.current_time);
-        nowPlayingTotalDuration = findViewById(R.id.file_length);
-        nowPlayingContainer = findViewById(R.id.layout_control);
-        guide = findViewById(R.id.layout_guide);
-        addToCollection = findViewById(R.id.chk_collection);
-        selectFile = findViewById(R.id.select_file);
-        playPause = findViewById(R.id.play);
-        albumCover = findViewById(R.id.img_album);
-        nowPlayingProgressBar = findViewById(R.id.seek);
+        nowPlayingFilename = binding.fileName;
+        nowPlayingProgress = binding.currentTime;
+        nowPlayingTotalDuration = binding.fileLength;
+        nowPlayingContainer = binding.layoutControl;
+        guide = binding.layoutGuide;
+        addToCollection = binding.chkCollection;
+        selectFile = binding.selectFile;
+        playPause = binding.play;
+        albumCover = binding.imgAlbum;
+        nowPlayingProgressBar = binding.seek;
         nowPlayingContainer.setVisibility(View.GONE);
-        TextInputLayout soundInputLayout = findViewById(R.id.ti_input);
-        soundName = findViewById(R.id.ed_input);
+        TextInputLayout soundInputLayout = binding.tiInput;
+        soundName = binding.edInput;
         soundNameValidator = new WB(this, soundInputLayout, uq.b, existingSoundNames);
         playPause.setEnabled(false);
         playPause.setOnClickListener(this);
@@ -184,9 +191,12 @@ public class AddSoundActivity extends BaseDialogActivity implements View.OnClick
         if (requestCode == 270) {
             e(getString(R.string.design_manager_sound_title_edit_sound));
             ProjectResourceBean projectResourceBean = intent.getParcelableExtra("project_resource");
-            soundNameValidator = new WB(this, soundInputLayout, uq.b, new ArrayList<>());
+            ArrayList<String> editableSoundNames = existingSoundNames == null
+                    ? new ArrayList<>() : new ArrayList<>(existingSoundNames);
+            editableSoundNames.remove(projectResourceBean.resName);
+            soundNameValidator = new WB(this, soundInputLayout, uq.b, editableSoundNames);
             soundName.setText(projectResourceBean.resName);
-            soundName.setEnabled(false);
+            soundName.setEnabled(true);
             addToCollection.setEnabled(false);
             String soundPath;
             if (projectResourceBean.isNew) {
@@ -206,53 +216,72 @@ public class AddSoundActivity extends BaseDialogActivity implements View.OnClick
     }
 
     private void saveSound() {
-        if (isSoundValid(soundNameValidator)) {
-            String soundName = Helper.getText(this.soundName);
+        if (!isSoundValid(soundNameValidator)) return;
 
-            SketchwareUtil.copySafDocumentToTempFile(soundUri, this, FileUtil.getFileExtension(getFilenameOfPickedFile(soundUri)),
-                    tempFile -> {
-                        String soundFilePath = tempFile.getAbsolutePath();
-                        ProjectResourceBean projectResourceBean = new ProjectResourceBean(ProjectResourceBean.PROJECT_RES_TYPE_FILE, soundName, soundFilePath);
-                        projectResourceBean.savedPos = 1;
-                        projectResourceBean.isNew = true;
-                        if (addToCollection.isChecked()) {
-                            try {
-                                Qp.g().a(sc_id, projectResourceBean);
-                            } catch (Exception e) {
-                                // The bytecode is lying. Checked exceptions suck.
-                                //noinspection ConstantConditions
-                                if (e instanceof yy) {
-                                    String message = e.getMessage();
+        String requestedName = Helper.getText(soundName);
+        if (soundUri != null && "file".equalsIgnoreCase(soundUri.getScheme())) {
+            File source = new File(soundUri.getPath());
+            String sourceName = source.getName();
+            int extensionStart = sourceName.lastIndexOf('.');
+            String extension = extensionStart >= 0 ? sourceName.substring(extensionStart) : ".mp3";
+            try {
+                File temporaryFile = File.createTempFile("sound_edit_", extension, getCacheDir());
+                new Thread(() -> {
+                    try (FileInputStream input = new FileInputStream(source);
+                         FileOutputStream output = new FileOutputStream(temporaryFile)) {
+                        byte[] buffer = new byte[8192];
+                        int count;
+                        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                        output.flush();
+                        runOnUiThread(() -> completeSoundSave(requestedName, temporaryFile));
+                    } catch (IOException error) {
+                        temporaryFile.delete();
+                        runOnUiThread(() -> SketchwareUtil.toastError("Could not prepare the edited sound: " + error.getMessage()));
+                    }
+                }).start();
+            } catch (IOException error) {
+                SketchwareUtil.toastError("Could not prepare the edited sound: " + error.getMessage());
+            }
+            return;
+        }
 
-                                    switch (message) {
-                                        case "duplicate_name":
-                                            bB.b(this, getString(R.string.collection_duplicated_name), 1).show();
-                                            break;
+        SketchwareUtil.copySafDocumentToTempFile(soundUri, this,
+                FileUtil.getFileExtension(getFilenameOfPickedFile(soundUri)),
+                tempFile -> completeSoundSave(requestedName, tempFile),
+                error -> SketchwareUtil.toastError("Error while loading sound: " + error.getMessage()));
+    }
 
-                                        case "file_no_exist":
-                                            bB.b(this, getString(R.string.collection_no_exist_file), 1).show();
-                                            break;
-
-                                        case "fail_to_copy":
-                                            bB.b(this, getString(R.string.collection_failed_to_copy), 1).show();
-                                            break;
-
-                                        default:
-                                    }
-                                } else {
-                                    throw e;
-                                }
-                            }
-                        } else {
-                            Intent intent = new Intent();
-                            intent.putExtra("project_resource", projectResourceBean);
-                            setResult(Activity.RESULT_OK, intent);
-                            finish();
-                        }
-                    }, e -> {
-                        SketchwareUtil.toastError("Error while loading sound: " + e.getMessage());
-                        LogUtil.e("AddSoundActivity", "Failed to load sound", e);
-                    });
+    private void completeSoundSave(String requestedName, File temporaryFile) {
+        ProjectResourceBean projectResourceBean = new ProjectResourceBean(
+                ProjectResourceBean.PROJECT_RES_TYPE_FILE, requestedName, temporaryFile.getAbsolutePath());
+        projectResourceBean.savedPos = 1;
+        projectResourceBean.isNew = true;
+        if (addToCollection.isChecked()) {
+            try {
+                Qp.g().a(sc_id, projectResourceBean);
+                bB.a(this, getString(R.string.design_manager_message_add_complete), 1).show();
+                finish();
+            } catch (Exception error) {
+                if (error instanceof yy) {
+                    String message = error.getMessage();
+                    int messageId = switch (message) {
+                        case "duplicate_name" -> R.string.collection_duplicated_name;
+                        case "file_no_exist" -> R.string.collection_no_exist_file;
+                        case "fail_to_copy" -> R.string.collection_failed_to_copy;
+                        default -> 0;
+                    };
+                    if (messageId != 0) {
+                        bB.a(this, getString(messageId), bB.TOAST_WARNING).show();
+                    }
+                } else {
+                    throw error;
+                }
+            }
+        } else {
+            Intent intent = new Intent();
+            intent.putExtra("project_resource", projectResourceBean);
+            setResult(Activity.RESULT_OK, intent);
+            finish();
         }
     }
 

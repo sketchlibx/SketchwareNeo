@@ -341,7 +341,7 @@ public class DimensionsEditor extends Fragment {
         StringBuilder xml = new StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n");
         for (Dimension dimension : dimensions) {
             xml.append("    <dimen name=\"")
-                    .append(ResourcesEditorActivity.escapeXml(dimension.name))
+                    .append(ResourcesEditorActivity.escapeXmlAttribute(dimension.name))
                     .append("\">")
                     .append(ResourcesEditorActivity.escapeXml(dimension.value))
                     .append("</dimen>\n");

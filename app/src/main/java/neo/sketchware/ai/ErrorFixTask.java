@@ -2,6 +2,7 @@ package neo.sketchware.ai;
 
 import android.content.Context;
 import android.text.TextUtils;
+import android.util.Pair;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -18,20 +19,28 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.security.MessageDigest;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import a.a.a.wq;
+import a.a.a.jC;
+import com.besome.sketch.beans.ProjectFileBean;
+import com.besome.sketch.beans.ViewBean;
+import pro.sketchware.menu.ExtraMenuBean;
+import java.util.Arrays;
 
 /** AI error analysis with validated, multi-file patches and rollback-safe writes. */
 public final class ErrorFixTask {
 
     private static final Pattern FILE_LINE_PATTERN = Pattern.compile(
-            "([\\w./\\\\:-]+\\.(?:java|kt|xml|gradle|kts|pro|json|txt)):(\\d+)(?::|\\s)",
+            "([\\w./\\\\:-]+\\.(?:java|kt|xml|gradle|kts|pro|json|txt))(?:\\s*:\\s*(\\d+)|\\s*\\(at\\s+line\\s+(\\d+)\\))",
             Pattern.CASE_INSENSITIVE);
-    private static final int MAX_CONTEXT_FILES = 18;
-    private static final int MAX_FILE_CHARS = 14000;
-    private static final int MAX_CONTEXT_CHARS = 85000;
+    private static final Pattern UNRESOLVED_VARIABLE_PATTERN = Pattern.compile(
+            "\\b([A-Za-z_$][A-Za-z0-9_$]*)\\s+cannot be resolved to a variable\\b");
+    private static final int MAX_CONTEXT_FILES = 8;
+    private static final int MAX_FILE_CHARS = 6000;
+    private static final int MAX_CONTEXT_CHARS = 24000;
     private static final long MAX_PATCH_CHARS = 180000L;
     private static final String[] ALLOWED_DIRS = {
             "files/java", "files/resource", "files/assets", "custom_java", "custom_gradle",
@@ -48,20 +57,73 @@ public final class ErrorFixTask {
             "{\"summary\":\"one sentence\",\"explanation\":\"brief reason\",\"patches\":[{" +
             "\"filePath\":\"exact supplied relative path\",\"originalSnippet\":\"exact existing text or empty for addition\",\"fixedSnippet\":\"replacement or new text\"}]," +
             "\"needsManualEvent\":false,\"manualEventHint\":\"\",\"createActivityEventName\":\"\",\"createViewEventTargetId\":\"\",\"createViewEventName\":\"\"}. " +
-            "Rules: choose filePath ONLY from the supplied Project files list, or use a safe new file under files/resource/values, " +
-            "files/resource/layout, files/java, custom_java or custom_gradle when creating a necessary file. Never use absolute paths or '..'. " +
+            "Rules: choose filePath ONLY from the supplied Project files list. Never create a new file for a compiler error and never invent an Activity, " +
+            "custom_java file or alternate path. Never use absolute paths or '..'. " +
             "For replacements, originalSnippet must be copied character-for-character from that exact file and be unique. " +
             "A pure addition uses an empty originalSnippet; fixedSnippet must contain the complete new content/lines. " +
             "Prefer minimal changes and include every file needed for the fix. Do not invent file contents that were not supplied. " +
             "If a real fix requires a view/custom event which cannot be created by changing source text alone, set needsManualEvent=true and give exact instructions. " +
+            "Keep the response compact: summary at most 25 words, explanation at most 45 words, and only minimal exact changed snippets, never complete files. " +
+            "Fix repeated diagnostics from one shared root cause once; do not duplicate patches or repeat the compiler log. Return no more than four patches unless more files are truly required. " +
             "Only request createActivityEventName for a standard Activity lifecycle event. " +
             "Only request createViewEventTargetId when that exact id is present in the supplied view list. " +
             "Do not claim that the project was built or verified.";
 
     private ErrorFixTask() { }
 
+    private static final Map<String, ErrorFixResult> RESULT_CACHE = new LinkedHashMap<String, ErrorFixResult>(8, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, ErrorFixResult> eldest) {
+            return size() > 12;
+        }
+    };
+
+    private static String cacheKey(String scId, String rawError) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(ErrorCleaner.clean(rawError).getBytes(StandardCharsets.UTF_8));
+            StringBuilder key = new StringBuilder(scId).append(':');
+            for (byte value : hash) key.append(String.format(Locale.ROOT, "%02x", value));
+            return key.toString();
+        } catch (Exception e) {
+            return scId + ":" + rawError.hashCode();
+        }
+    }
+
+    public static synchronized void clearCachedAnalysis(String scId) {
+        if (scId == null) return;
+        RESULT_CACHE.keySet().removeIf(key -> key.startsWith(scId + ":"));
+    }
+
+    public static synchronized ErrorFixResult getCachedAnalysis(String scId, String rawError) {
+        if (TextUtils.isEmpty(scId) || TextUtils.isEmpty(rawError)) return null;
+        return RESULT_CACHE.get(cacheKey(scId, rawError));
+    }
+
     public static void analyze(Context context, String scId, String rawError, ErrorFixCallback callback) {
+        analyze(context, scId, rawError, false, callback);
+    }
+
+    public static void analyze(Context context, String scId, String rawError, boolean forceRefresh, ErrorFixCallback callback) {
         if (callback == null) return;
+        if (!TextUtils.isEmpty(scId) && !TextUtils.isEmpty(rawError)) {
+            final String key = cacheKey(scId, rawError);
+            if (!forceRefresh) {
+                ErrorFixResult cached;
+                synchronized (ErrorFixTask.class) { cached = RESULT_CACHE.get(key); }
+                if (cached != null) {
+                    callback.onResult(cached);
+                    return;
+                }
+            }
+            final ErrorFixCallback target = callback;
+            callback = new ErrorFixCallback() {
+                @Override public void onResult(ErrorFixResult result) {
+                    if (result != null) synchronized (ErrorFixTask.class) { RESULT_CACHE.put(key, result); }
+                    target.onResult(result);
+                }
+                @Override public void onError(String message) { target.onError(message); }
+            };
+        }
         if (context == null || TextUtils.isEmpty(scId) || TextUtils.isEmpty(rawError)) {
             callback.onError("A project and build error log are required.");
             return;
@@ -77,13 +139,40 @@ public final class ErrorFixTask {
 
         List<File> projectFiles = collectProjectFiles(projectRoot);
         String primaryPath = resolvePrimaryPath(projectRoot, projectFiles, rawError);
+        GeneratedSource generatedSource = findGeneratedSource(rawError);
+        ErrorFixResult missingVariable = createMissingVariableResult(scId, rawError, generatedSource);
+        if (missingVariable != null) {
+            callback.onResult(missingVariable);
+            return;
+        }
+        if (containsUnmappedCompilerJavaPath(rawError) && primaryPath == null && generatedSource == null) {
+            callback.onError("The compiler source path is not available in the current project or build output. " +
+                    "No file was changed. Build the project again and run analysis against the latest log.");
+            return;
+        }
         LinkedHashMap<String, File> contextFiles = chooseContextFiles(projectRoot, projectFiles, rawError, primaryPath);
-        String viewContext = buildViewContext(scId, javaNameFromFilePath(primaryPath));
+        String viewContext = buildViewContext(scId, javaNameFromFilePath(
+                primaryPath != null ? primaryPath : generatedSource == null ? null : generatedSource.file.getAbsolutePath()));
         StringBuilder userPrompt = new StringBuilder(16000);
         userPrompt.append("Build error log:\n").append(ErrorCleaner.clean(rawError));
         if (!viewContext.isEmpty()) {
             userPrompt.append("\n\nCurrent layout view ids (id: type). Only use these for createViewEventTargetId:\n")
                     .append(viewContext);
+        }
+        if (primaryPath != null) {
+            userPrompt.append("\n\nPRIMARY EDITABLE COMPILER SOURCE (highest priority): ")
+                    .append(relativePath(projectRoot, new File(primaryPath)))
+                    .append("\nThe error log maps to this existing project source. Inspect its declarations and surrounding lines. " +
+                            "Patch this file unless another listed file is demonstrably the true cause. " +
+                            "Do not create a replacement Activity or move the fix into custom_java.\n");
+        } else if (generatedSource != null) {
+            userPrompt.append("\n\nPRIMARY COMPILER SOURCE (READ-ONLY GENERATED BUILD OUTPUT): ")
+                    .append(generatedSource.file.getAbsolutePath())
+                    .append("\nCompiler line: ").append(generatedSource.lineNumber)
+                    .append("\nThis file is generated by Sketchware and is not an editable project file. Use it only to locate the real cause. " +
+                            "Patch only an exact existing file from the supplied project file list, or return needsManualEvent=true with precise instructions. " +
+                            "Never create an invented custom_java Activity and never patch generated build output.\n")
+                    .append(readSourceExcerpt(generatedSource.file, generatedSource.lineNumber, 36));
         }
         userPrompt.append("\n\nProject files (paths are relative to the project data folder; only these existing files may be edited):\n");
         for (Map.Entry<String, File> entry : contextFiles.entrySet()) {
@@ -101,74 +190,133 @@ public final class ErrorFixTask {
             remaining -= content.length();
         }
         if (contextFiles.isEmpty()) {
-            userPrompt.append("\nNo readable source files were found. You may recommend a safe minimal new file only if the error log clearly identifies what is missing.");
+            userPrompt.append("\nNo editable project source files were found. Do not propose file patches. Explain the issue and return exact manual steps if it can be corrected in the Logic Editor or Activity settings.");
         }
 
-        final File fixedProjectRoot = projectRoot;
-        final String resolvedPrimaryPath = primaryPath;
-        final LinkedHashMap<String, File> knownFiles = contextFiles;
-        AiManager.sendPrompt(context, SYSTEM_PROMPT, userPrompt.toString(), AiManager.Feature.ERROR_FIX, new AiResponseCallback() {
+        requestFix(context, scId, userPrompt.toString(), projectRoot, primaryPath, contextFiles, true, callback);
+    }
+
+    private static final String JSON_RETRY_NOTE = "\n\nYour previous reply was not valid JSON (%s). Reply again with ONE compact JSON object and nothing else. "
+            + "Keys: summary, explanation, patches (array of {filePath, originalSnippet, fixedSnippet}), needsManualEvent, manualEventHint, "
+            + "createActivityEventName, createViewEventTargetId, createViewEventName. Escape every double quote and newline inside strings. "
+            + "originalSnippet must be copied exactly from a listed file; use an empty patches array when no listed file needs a change.";
+
+    private static void requestFix(Context context, String scId, String userPrompt, File projectRoot, String primaryPath,
+                                   LinkedHashMap<String, File> contextFiles, boolean allowRetry, ErrorFixCallback callback) {
+        AiManager.sendPrompt(context, SYSTEM_PROMPT, userPrompt, AiManager.Feature.ERROR_FIX, new AiResponseCallback() {
             @Override public void onSuccess(String responseText) {
+                JSONObject json;
                 try {
-                    JSONObject json = new JSONObject(extractJsonObject(responseText));
-                    ErrorFixResult result = new ErrorFixResult();
-                    result.summary = json.optString("summary", "").trim();
-                    result.explanation = json.optString("explanation", "").trim();
-                    result.filePath = resolvedPrimaryPath;
-                    result.projectRootPath = fixedProjectRoot.getCanonicalPath();
-                    result.projectId = scId;
-                    result.needsManualEvent = json.optBoolean("needsManualEvent", false);
-                    result.manualEventHint = json.optString("manualEventHint", "").trim();
-                    result.createActivityEventName = json.optString("createActivityEventName", "").trim();
-                    result.createViewEventTargetId = json.optString("createViewEventTargetId", "").trim();
-                    result.createViewEventName = json.optString("createViewEventName", "").trim();
-
-                    JSONArray patches = json.optJSONArray("patches");
-                    boolean allApplicable = patches != null && patches.length() > 0;
-                    long totalPatchChars = 0;
-                    for (int i = 0; patches != null && i < patches.length(); i++) {
-                        JSONObject rawPatch = patches.optJSONObject(i);
-                        if (rawPatch == null) { allApplicable = false; continue; }
-                        ErrorFixResult.Patch patch = new ErrorFixResult.Patch();
-                        String aiPath = rawPatch.optString("filePath", "").trim();
-                        if (aiPath.isEmpty()) aiPath = resolvedPrimaryPath == null ? "" : relativePath(fixedProjectRoot, new File(resolvedPrimaryPath));
-                        File target = resolvePatchTarget(fixedProjectRoot, knownFiles, aiPath);
-                        patch.filePath = target == null ? null : target.getAbsolutePath();
-                        patch.originalSnippet = rawPatch.optString("originalSnippet", "");
-                        patch.fixedSnippet = rawPatch.optString("fixedSnippet", "");
-                        totalPatchChars += (patch.originalSnippet == null ? 0 : patch.originalSnippet.length());
-                        totalPatchChars += (patch.fixedSnippet == null ? 0 : patch.fixedSnippet.length());
-
-                        String current = target == null ? null : (target.isFile() ? readUtf8(target) : null);
-                        boolean isNewFile = target != null && !target.exists();
-                        if (patch.filePath == null || patch.fixedSnippet == null || patch.fixedSnippet.isEmpty()) {
-                            patch.applicable = false;
-                        } else if (isNewFile) {
-                            patch.applicable = patch.originalSnippet == null || patch.originalSnippet.isEmpty();
-                        } else if (current == null) {
-                            patch.applicable = false;
-                        } else if (patch.originalSnippet == null || patch.originalSnippet.isEmpty()) {
-                            patch.applicable = true;
-                        } else {
-                            patch.applicable = countOccurrences(current, patch.originalSnippet) == 1;
-                        }
-                        if (!patch.applicable) allApplicable = false;
-                        result.patches.add(patch);
+                    json = new JSONObject(extractJsonObject(responseText));
+                } catch (Exception parseError) {
+                    if (allowRetry) {
+                        requestFix(context, scId, userPrompt + String.format(JSON_RETRY_NOTE, safeMessage(parseError)),
+                                projectRoot, primaryPath, contextFiles, false, callback);
+                    } else {
+                        callback.onError("The AI answered with malformed JSON twice (" + safeMessage(parseError)
+                                + "). Nothing was changed. Try again or choose a larger model for Error Fix.");
                     }
-                    if (totalPatchChars > MAX_PATCH_CHARS || result.patches.isEmpty()) allApplicable = false;
-                    result.patchable = allApplicable;
-                    callback.onResult(result);
-                } catch (Exception e) {
-                    callback.onError("Could not parse the AI's proposed changes: " + safeMessage(e));
+                    return;
                 }
+                ErrorFixResult result;
+                try {
+                    result = buildResult(scId, json, projectRoot, primaryPath, contextFiles);
+                } catch (Exception e) {
+                    callback.onError("Could not process the AI's proposed changes: " + safeMessage(e));
+                    return;
+                }
+                if (!result.patchable && allowRetry && !result.needsManualEvent && !result.patches.isEmpty()) {
+                    StringBuilder mismatch = new StringBuilder("\n\nThe previous patch was rejected because one or more targets or snippets did not match the supplied files.");
+                    mismatch.append("\nThe only valid primary file is: ")
+                            .append(primaryPath == null ? "(none; use only another exact listed file)" : relativePath(projectRoot, new File(primaryPath)));
+                    mismatch.append("\nReturn a new minimal patch using the exact filePath and originalSnippet from the supplied project file list. Do not propose custom_java/AiCalculatorActivity.java or any missing file.");
+                    requestFix(context, scId, userPrompt + mismatch, projectRoot, primaryPath, contextFiles, false, callback);
+                    return;
+                }
+                callback.onResult(result);
             }
 
             @Override public void onFailure(String errorMessage) { callback.onError(errorMessage); }
         });
     }
 
+    private static ErrorFixResult buildResult(String scId, JSONObject json, File projectRoot, String primaryPath,
+                                              LinkedHashMap<String, File> contextFiles) throws Exception {
+        ErrorFixResult result = new ErrorFixResult();
+        result.summary = json.optString("summary", "").trim();
+        result.explanation = json.optString("explanation", "").trim();
+        result.filePath = primaryPath;
+        result.projectRootPath = projectRoot.getCanonicalPath();
+        result.projectId = scId;
+        result.needsManualEvent = json.optBoolean("needsManualEvent", false);
+        result.manualEventHint = json.optString("manualEventHint", "").trim();
+        result.createActivityEventName = json.optString("createActivityEventName", "").trim();
+        result.createViewEventTargetId = json.optString("createViewEventTargetId", "").trim();
+        result.createViewEventName = json.optString("createViewEventName", "").trim();
+
+        JSONArray patches = json.optJSONArray("patches");
+        boolean allApplicable = patches != null && patches.length() > 0;
+        long totalPatchChars = 0;
+        for (int i = 0; patches != null && i < patches.length(); i++) {
+            JSONObject rawPatch = patches.optJSONObject(i);
+            if (rawPatch == null) { allApplicable = false; continue; }
+            ErrorFixResult.Patch patch = new ErrorFixResult.Patch();
+            String aiPath = rawPatch.optString("filePath", "").trim();
+            if (aiPath.isEmpty()) aiPath = primaryPath == null ? "" : relativePath(projectRoot, new File(primaryPath));
+            File target = resolvePatchTarget(projectRoot, contextFiles, aiPath);
+            patch.filePath = target == null ? null : target.getAbsolutePath();
+            patch.originalSnippet = rawPatch.optString("originalSnippet", "");
+            patch.fixedSnippet = rawPatch.optString("fixedSnippet", "");
+            totalPatchChars += (patch.originalSnippet == null ? 0 : patch.originalSnippet.length());
+            totalPatchChars += (patch.fixedSnippet == null ? 0 : patch.fixedSnippet.length());
+
+            String current = target == null ? null : (target.isFile() ? readUtf8(target) : null);
+            boolean isNewFile = target != null && !target.exists();
+            if (patch.filePath == null || patch.fixedSnippet == null || patch.fixedSnippet.isEmpty()) {
+                patch.applicable = false;
+            } else if (isNewFile) {
+                patch.applicable = patch.originalSnippet == null || patch.originalSnippet.isEmpty();
+            } else if (current == null) {
+                patch.applicable = false;
+            } else if (patch.originalSnippet == null || patch.originalSnippet.isEmpty()) {
+                patch.applicable = true;
+            } else {
+                patch.applicable = countOccurrences(current, patch.originalSnippet) == 1;
+            }
+            if (!patch.applicable) allApplicable = false;
+            result.patches.add(patch);
+        }
+        if (totalPatchChars > MAX_PATCH_CHARS || result.patches.isEmpty()) allApplicable = false;
+        result.patchable = allApplicable;
+        return result;
+    }
+
     /** Applies every patch or restores all files if any commit fails. */
     public static boolean applyFix(ErrorFixResult result) {
+        boolean applied = applyFixInternal(result);
+        if (applied && result != null) clearCachedAnalysis(result.projectId);
+        return applied;
+    }
+
+    public static String verifyApplied(ErrorFixResult result) {
+        if (result == null || result.patches == null || result.patches.isEmpty()) return "Nothing to verify.";
+        int checked = 0;
+        for (ErrorFixResult.Patch patch : result.patches) {
+            if (patch == null || TextUtils.isEmpty(patch.filePath)) return "A patched file path was missing.";
+            String content = readUtf8(new File(patch.filePath));
+            if (content == null) return "Could not read " + new File(patch.filePath).getName() + " after saving.";
+            String fixed = patch.fixedSnippet == null ? "" : patch.fixedSnippet;
+            String old = patch.originalSnippet == null ? "" : patch.originalSnippet;
+            if (!fixed.isEmpty() && !content.contains(fixed)) return new File(patch.filePath).getName() + " does not contain the saved fix.";
+            if (!old.isEmpty() && !old.equals(fixed) && !fixed.contains(old) && content.contains(old)) {
+                return new File(patch.filePath).getName() + " still contains the replaced code.";
+            }
+            checked++;
+        }
+        return checked > 0 ? null : "Nothing to verify.";
+    }
+
+    private static boolean applyFixInternal(ErrorFixResult result) {
         if (result == null || !result.patchable || result.patches == null || result.patches.isEmpty()) return false;
         LinkedHashMap<File, List<ErrorFixResult.Patch>> byFile = new LinkedHashMap<>();
         final File projectRoot;
@@ -287,17 +435,157 @@ public final class ErrorFixTask {
     private static String buildViewContext(String scId, String javaName) {
         if (TextUtils.isEmpty(scId) || TextUtils.isEmpty(javaName) || !javaName.endsWith("Activity")) return "";
         try {
-            com.besome.sketch.beans.ProjectFileBean projectFile = a.a.a.jC.b(scId).a(javaName);
+            ProjectFileBean projectFile = jC.b(scId).a(javaName);
             if (projectFile == null) return "";
-            ArrayList<com.besome.sketch.beans.ViewBean> views = a.a.a.jC.a(scId).d(projectFile.getXmlName());
+            ArrayList<ViewBean> views = jC.a(scId).d(projectFile.getXmlName());
             if (views == null) return "";
             StringBuilder sb = new StringBuilder();
-            for (com.besome.sketch.beans.ViewBean view : views) {
+            for (ViewBean view : views) {
                 if (view.id == null || view.id.isEmpty()) continue;
-                sb.append(view.id).append(": ").append(com.besome.sketch.beans.ViewBean.getViewTypeName(view.type)).append('\n');
+                sb.append(view.id).append(": ").append(ViewBean.getViewTypeName(view.type)).append('\n');
             }
             return sb.toString();
         } catch (Exception ignored) { return ""; }
+    }
+
+    private static ErrorFixResult createMissingVariableResult(String scId, String log, GeneratedSource source) {
+        if (TextUtils.isEmpty(scId) || log == null || source == null || source.lineNumber <= 0) return null;
+        Matcher errorMatcher = UNRESOLVED_VARIABLE_PATTERN.matcher(log);
+        if (!errorMatcher.find()) return null;
+
+        String variableName = errorMatcher.group(1);
+        if (!isSafeVariableName(variableName)) return null;
+        String javaName = javaNameFromFilePath(source.file.getName());
+        if (TextUtils.isEmpty(javaName) || !javaName.endsWith("Activity")) return null;
+
+        String[] lines;
+        String sourceText = readUtf8(source.file);
+        if (sourceText == null) return null;
+        lines = sourceText.split("\\r?\\n", -1);
+        int lineIndex = source.lineNumber - 1;
+        if (lineIndex < 0 || lineIndex >= lines.length) return null;
+
+        Pattern assignmentPattern = Pattern.compile("\\b" + Pattern.quote(variableName)
+                + "\\s*=\\s*\\(\\s*(int|double|float|boolean|String|Map)\\s*\\)");
+        String castType = null;
+        int start = Math.max(0, lineIndex - 2);
+        int end = Math.min(lines.length, lineIndex + 3);
+        for (int i = start; i < end && castType == null; i++) {
+            Matcher assignment = assignmentPattern.matcher(lines[i]);
+            if (assignment.find()) castType = assignment.group(1);
+        }
+        if (castType == null) return null;
+
+        int variableType;
+        switch (castType.toLowerCase(Locale.ROOT)) {
+            case "int":
+                variableType = ExtraMenuBean.VARIABLE_TYPE_INT_NUM;
+                break;
+            case "double":
+                variableType = ExtraMenuBean.VARIABLE_TYPE_NUMBER;
+                break;
+            case "float":
+                variableType = ExtraMenuBean.VARIABLE_TYPE_FLOAT;
+                break;
+            case "boolean":
+                variableType = ExtraMenuBean.VARIABLE_TYPE_BOOLEAN;
+                break;
+            case "string":
+                variableType = ExtraMenuBean.VARIABLE_TYPE_STRING;
+                break;
+            case "map":
+                variableType = ExtraMenuBean.VARIABLE_TYPE_MAP;
+                break;
+            default:
+                return null;
+        }
+
+        try {
+            if (jC.b(scId).a(javaName) == null) return null;
+            ArrayList<Pair<Integer, String>> variables = jC.a(scId).k(javaName);
+            if (variables != null) {
+                for (Pair<Integer, String> variable : variables) {
+                    if (variable != null && variableName.equals(variable.second)) return null;
+                }
+            }
+            for (int extraType : new int[]{ExtraMenuBean.VARIABLE_TYPE_FLOAT, ExtraMenuBean.VARIABLE_TYPE_INT_NUM}) {
+                ArrayList<String> extraVariables = jC.a(scId).e(javaName, extraType);
+                if (extraVariables != null && extraVariables.contains(variableName)) return null;
+            }
+        } catch (Exception ignored) {
+            return null;
+        }
+
+        ErrorFixResult result = new ErrorFixResult();
+        result.projectId = scId;
+        result.filePath = source.file.getAbsolutePath();
+        result.createVariableJavaName = javaName;
+        result.createVariableName = variableName;
+        result.createVariableType = variableType;
+        result.summary = "Missing Sketchware variable detected: " + variableName;
+        String typeLabel = variableType == ExtraMenuBean.VARIABLE_TYPE_NUMBER ? "Number"
+                : variableType == ExtraMenuBean.VARIABLE_TYPE_FLOAT ? "Float"
+                : variableType == ExtraMenuBean.VARIABLE_TYPE_BOOLEAN ? "Boolean"
+                : variableType == ExtraMenuBean.VARIABLE_TYPE_STRING ? "String" : "Map";
+        result.explanation = "The compiler reports that '" + variableName + "' is not declared in generated "
+                + javaName + ".java. The failing source line explicitly casts its initial value to "
+                + castType + ", and no variable with this name is registered for this Activity. "
+                + "Create a " + typeLabel + " variable named '" + variableName + "' in " + javaName
+                + " using Sketchware's project variable registry, then rebuild. No generated Java file or unrelated Activity will be edited.";
+        return result;
+    }
+
+    private static boolean isSafeVariableName(String name) {
+        if (name == null || !name.matches("[A-Za-z_$][A-Za-z0-9_$]{0,63}")) return false;
+        String[] keywords = {"abstract", "assert", "boolean", "break", "byte", "case", "catch", "char",
+                "class", "const", "continue", "default", "do", "double", "else", "enum", "extends",
+                "final", "finally", "float", "for", "goto", "if", "implements", "import", "instanceof",
+                "int", "interface", "long", "native", "new", "package", "private", "protected", "public",
+                "return", "short", "static", "strictfp", "super", "switch", "synchronized", "this", "throw",
+                "throws", "transient", "try", "void", "volatile", "while", "true", "false", "null"};
+        for (String keyword : keywords) if (keyword.equals(name)) return false;
+        return true;
+    }
+
+    private static final class GeneratedSource {
+        final File file;
+        final int lineNumber;
+        GeneratedSource(File file, int lineNumber) {
+            this.file = file;
+            this.lineNumber = lineNumber;
+        }
+    }
+
+    private static GeneratedSource findGeneratedSource(String log) {
+        if (log == null) return null;
+        Matcher matcher = FILE_LINE_PATTERN.matcher(log);
+        while (matcher.find()) {
+            String token = matcher.group(1);
+            if (!token.toLowerCase(Locale.ROOT).endsWith(".java")) continue;
+            try {
+                File candidate = new File(token);
+                if (!candidate.isAbsolute() || !candidate.isFile() || candidate.length() > 512 * 1024) continue;
+                int line = 0;
+                String lineValue = matcher.group(2) != null ? matcher.group(2) : matcher.group(3);
+                if (!TextUtils.isEmpty(lineValue)) line = Integer.parseInt(lineValue);
+                return new GeneratedSource(candidate.getCanonicalFile(), line);
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static String readSourceExcerpt(File file, int targetLine, int radius) {
+        String content = readUtf8(file);
+        if (content == null) return "[The generated source file could not be read.]\n";
+        String[] lines = content.split("\\r?\\n", -1);
+        int start = targetLine > 0 ? Math.max(0, targetLine - radius - 1) : 0;
+        int end = targetLine > 0 ? Math.min(lines.length, targetLine + radius) : Math.min(lines.length, 120);
+        StringBuilder excerpt = new StringBuilder();
+        for (int i = start; i < end; i++) {
+            excerpt.append(i + 1).append(": ").append(lines[i]).append('\n');
+        }
+        return excerpt.toString();
     }
 
     private static List<File> collectProjectFiles(File root) {
@@ -317,7 +605,7 @@ public final class ErrorFixTask {
         if (dir == null || !dir.isDirectory() || Files.isSymbolicLink(dir.toPath()) || out.size() >= maxFiles) return;
         File[] children = dir.listFiles();
         if (children == null) return;
-        java.util.Arrays.sort(children, Comparator.comparing(File::getName));
+        Arrays.sort(children, Comparator.comparing(File::getName));
         for (File child : children) {
             if (out.size() >= maxFiles) return;
             try {
@@ -369,6 +657,8 @@ public final class ErrorFixTask {
                 File candidate = new File(token);
                 if (!candidate.isAbsolute()) candidate = new File(root, token);
                 if (candidate.isFile() && isInside(candidate.getCanonicalFile(), root.getCanonicalFile())) return candidate.getCanonicalPath();
+                String generatedMatch = resolveGeneratedJavaPath(root, files, token);
+                if (generatedMatch != null) return generatedMatch;
                 String basename = new File(token.replace('\\', '/')).getName();
                 ArrayList<File> matches = new ArrayList<>();
                 for (File file : files) if (file.getName().equalsIgnoreCase(basename)) matches.add(file);
@@ -384,22 +674,60 @@ public final class ErrorFixTask {
     }
 
     private static File resolvePatchTarget(File root, Map<String, File> knownFiles, String aiPath) {
-        if (TextUtils.isEmpty(aiPath) || aiPath.startsWith("/") || aiPath.contains("\\") || aiPath.contains(":") || aiPath.contains("..")) return null;
+        if (TextUtils.isEmpty(aiPath) || aiPath.startsWith("/") || aiPath.contains("\\")
+                || aiPath.contains(":") || aiPath.contains("..")) return null;
         String normalized = aiPath.replaceFirst("^\\./", "");
         File known = knownFiles.get(normalized);
-        if (known != null) return known;
+        if (known == null) return null;
         try {
-            File target = new File(root, normalized).getCanonicalFile();
-            if (!isInside(target, root.getCanonicalFile()) || !hasAllowedExtension(target.getName()) || !isAllowedWriteDirectory(root, target.getParentFile())) return null;
-            // New targets are permitted only when the model names a file in a reviewed project resource/source directory.
-            if (!target.exists()) {
-                File parent = target.getParentFile();
-                if (parent == null || !parent.isDirectory()) return null;
-                return target;
-            }
-            for (File file : knownFiles.values()) if (sameFile(file, target)) return file;
+            File canonical = known.getCanonicalFile();
+            if (!isInside(canonical, root.getCanonicalFile()) || !canonical.isFile()
+                    || !hasAllowedExtension(canonical.getName())) return null;
+            return canonical;
+        } catch (Exception ignored) {
             return null;
-        } catch (Exception ignored) { return null; }
+        }
+    }
+
+    private static String resolveGeneratedJavaPath(File root, List<File> files, String token) {
+        if (root == null || files == null || token == null) return null;
+        String normalized = token.replace('\\', '/');
+        String marker = "/app/src/main/java/";
+        int markerIndex = normalized.toLowerCase(Locale.ROOT).lastIndexOf(marker);
+        if (markerIndex < 0) return null;
+        String generatedRelative = normalized.substring(markerIndex + marker.length());
+        int slash = generatedRelative.lastIndexOf('/');
+        if (slash < 0) return null;
+        String expectedPackage = generatedRelative.substring(0, slash).replace('/', '.');
+        String expectedName = generatedRelative.substring(slash + 1);
+        Pattern packagePattern = Pattern.compile("(?m)^\\s*package\\s+([A-Za-z_$][A-Za-z0-9_$.]*)\\s*;");
+        ArrayList<File> matches = new ArrayList<>();
+        for (File file : files) {
+            String relative = relativePath(root, file).replace('\\', '/');
+            if (!(relative.startsWith("files/java/") || relative.startsWith("custom_java/")
+                    || relative.startsWith("java/"))) continue;
+            if (!file.getName().equals(expectedName)) continue;
+            String source = readUtf8(file);
+            if (source == null) continue;
+            Matcher packageMatcher = packagePattern.matcher(source);
+            if (packageMatcher.find() && expectedPackage.equals(packageMatcher.group(1))) {
+                matches.add(file);
+            }
+        }
+        return matches.size() == 1 ? matches.get(0).getAbsolutePath() : null;
+    }
+
+    private static boolean containsUnmappedCompilerJavaPath(String log) {
+        if (log == null) return false;
+        Matcher matcher = FILE_LINE_PATTERN.matcher(log);
+        while (matcher.find()) {
+            String token = matcher.group(1).replace('\\', '/').toLowerCase(Locale.ROOT);
+            if (token.contains("/app/src/main/java/") && token.endsWith(".java")) {
+                String name = token.substring(token.lastIndexOf('/') + 1);
+                if (!"R.java".equals(name) && !"BuildConfig.java".equals(name) && !"Manifest.java".equals(name)) return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isAllowedWriteTarget(File root, File target) {
@@ -480,12 +808,7 @@ public final class ErrorFixTask {
     }
 
     private static String extractJsonObject(String text) {
-        if (text == null) throw new IllegalArgumentException("AI returned an empty response");
-        String trimmed = text.trim();
-        int start = trimmed.indexOf('{');
-        int end = trimmed.lastIndexOf('}');
-        if (start < 0 || end < start) throw new IllegalArgumentException("No JSON object found in the AI response");
-        return trimmed.substring(start, end + 1);
+        return AiJsonRepair.extractObject(text);
     }
 
     private static String safeMessage(Exception e) {

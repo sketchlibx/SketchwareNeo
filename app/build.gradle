@@ -11,6 +11,99 @@ import org.objectweb.asm.Opcodes
 
 def secrets = System.getenv("GOOGLE_SERVICES_JSON")
 
+def versionParts = { String value ->
+    def parts = value.tokenize(".")
+    while (parts.size() < 3) parts << "0"
+    parts.take(3).collect { it.toInteger() }
+}
+
+def compareVersions = { String left, String right ->
+    def a = versionParts(left)
+    def b = versionParts(right)
+    for (int i = 0; i < 3; i++) {
+        if (a[i] != b[i]) return a[i] <=> b[i]
+    }
+    return 0
+}
+
+def readSdkDirectory = {
+    File localPropertiesFile = rootProject.file("local.properties")
+    if (localPropertiesFile.isFile()) {
+        Properties localProperties = new Properties()
+        localPropertiesFile.withInputStream { localProperties.load(it) }
+        String configuredSdk = localProperties.getProperty("sdk.dir")
+        if (configuredSdk) return file(configuredSdk)
+    }
+    String environmentSdk = System.getenv("ANDROID_SDK_ROOT") ?: System.getenv("ANDROID_HOME")
+    return environmentSdk ? file(environmentSdk) : null
+}
+
+def readNdkRevision = { File ndkDirectory ->
+    File sourceProperties = new File(ndkDirectory, "source.properties")
+    if (!sourceProperties.isFile()) return null
+    Properties ndkProperties = new Properties()
+    sourceProperties.withInputStream { ndkProperties.load(it) }
+    return ndkProperties.getProperty("Pkg.Revision")?.trim()
+}
+
+def isUsableNdk = { File ndkDirectory ->
+    if (ndkDirectory == null || !ndkDirectory.isDirectory()) return false
+    if (!readNdkRevision(ndkDirectory)) return false
+    if (!new File(ndkDirectory, "build/cmake/android.toolchain.cmake").isFile()) return false
+    File llvmPrebuilt = new File(ndkDirectory, "toolchains/llvm/prebuilt")
+    File[] hostToolchains = llvmPrebuilt.listFiles()
+    return hostToolchains != null && hostToolchains.any { host ->
+        new File(host, "bin/clang").isFile()
+    }
+}
+
+def sdkDirectory = readSdkDirectory()
+def requestedNdkPath = providers.gradleProperty("sketchwareNdkPath").orNull ?: System.getenv("SKETCHWARE_NDK_PATH")
+def selectedNdkDirectory = null
+if (requestedNdkPath) {
+    File requestedDirectory = file(requestedNdkPath)
+    if (!isUsableNdk(requestedDirectory)) {
+        throw new GradleException("The configured Sketchware NDK path is not a complete NDK installation: ${requestedDirectory}. Check source.properties, build/cmake/android.toolchain.cmake and toolchains/llvm/prebuilt/*/bin/clang.")
+    }
+    selectedNdkDirectory = requestedDirectory
+} else if (sdkDirectory != null) {
+    File ndkRoot = new File(sdkDirectory, "ndk")
+    File[] installedNdkDirectories = ndkRoot.listFiles()
+    if (installedNdkDirectories != null) {
+        def validNdkDirectories = installedNdkDirectories.findAll { isUsableNdk(it) }
+        validNdkDirectories.sort { File left, File right ->
+            compareVersions(readNdkRevision(right), readNdkRevision(left))
+        }
+        selectedNdkDirectory = validNdkDirectories ? validNdkDirectories.first() : null
+    }
+}
+
+def selectedCmakeVersion = null
+if (sdkDirectory != null) {
+    File cmakeRoot = new File(sdkDirectory, "cmake")
+    File[] installedCmakeDirectories = cmakeRoot.listFiles()
+    if (installedCmakeDirectories != null) {
+        def validCmakeDirectories = installedCmakeDirectories.findAll { File candidate ->
+            if (!candidate.isDirectory()) return false
+            try {
+                if (compareVersions(candidate.name, "3.22.1") < 0) return false
+                return new File(candidate, "bin/cmake").isFile() || new File(candidate, "bin/cmake.exe").isFile()
+            } catch (NumberFormatException ignored) {
+                return false
+            }
+        }
+        validCmakeDirectories.sort { File left, File right -> compareVersions(right.name, left.name) }
+        selectedCmakeVersion = validCmakeDirectories ? validCmakeDirectories.first().name : null
+    }
+}
+if (selectedCmakeVersion == null) selectedCmakeVersion = "3.25.1"
+
+if (selectedNdkDirectory != null) {
+    logger.lifecycle("Sketchware Neo native toolchain: using NDK ${readNdkRevision(selectedNdkDirectory)} at ${selectedNdkDirectory.absolutePath}; CMake ${selectedCmakeVersion}")
+} else {
+    logger.lifecycle("Sketchware Neo native toolchain: no complete local NDK detected; requesting NDK 29.0.14206865; CMake ${selectedCmakeVersion}")
+}
+
 apply plugin: "com.android.application"
 apply plugin: "kotlin-android"
 apply plugin: "com.google.gms.google-services"
@@ -187,18 +280,33 @@ tasks.withType(JavaCompile).configureEach {
 
 android {
     compileSdk = 36
+    if (selectedNdkDirectory != null) {
+        def selectedNdkRevision = readNdkRevision(selectedNdkDirectory)
+        ndkVersion selectedNdkRevision
+        ndkPath selectedNdkDirectory.absolutePath
+    } else {
+        ndkVersion "29.0.14206865"
+    }
 
     def gitCommitHash = "git rev-parse HEAD".execute().text.trim()
     def shortCommitHash = "git rev-parse --short HEAD".execute().text.trim()
 
     defaultConfig {
-        applicationId = "pro.sketchware"
+        applicationId = "neo.sketchware"
         namespace = "pro.sketchware"
         //noinspection ExpiredTargetSdkVersion since we don't target getting Sketchware Neo on Google Play.
         targetSdk = 28
         minSdk = 26
-        versionCode = 164
-        versionName = "v7.0.2"
+        ndk {
+            abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
+        }
+        externalNativeBuild {
+            cmake {
+                arguments "-DANDROID_STL=c++_shared"
+            }
+        }
+        versionCode = 201
+        versionName = "1.0.1 Beta 1"
 
         buildConfigField("String", "GIT_HASH", "\"${gitCommitHash}\"")
 
@@ -222,9 +330,16 @@ android {
         }
     }
 
+    externalNativeBuild {
+        cmake {
+            path file("src/main/cpp/CMakeLists.txt")
+            version selectedCmakeVersion
+        }
+    }
+
     buildTypes {
         release {
-            minifyEnabled = false
+            minifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.debug
         }
@@ -370,9 +485,9 @@ tasks.register('createMockGoogleServices') {
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:699054295113:android:81451b27e590924c9dd798",
+        "mobilesdk_app_id": "1:699054295113:android:cf0ab4a192bfbaef9dd798",
         "android_client_info": {
-          "package_name": "pro.sketchware"
+          "package_name": "neo.sketchware"
         }
       },
       "oauth_client": [

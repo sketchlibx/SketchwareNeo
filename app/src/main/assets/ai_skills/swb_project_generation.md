@@ -1,0 +1,12 @@
+## Sketchware Neo SWB project-format skill
+- Use this reference only for requests that explicitly target a restorable Sketchware Neo `.swb` archive. The complete source reference is bundled as `ai_skills/sketchware_swb_generation.md`.
+- A `.swb` is a standard DEFLATE ZIP. Its required root entries include an encrypted `project` file and `data/` metadata files; the launcher file at `data/Injection/androidmanifest/activity_launcher.txt` is plaintext.
+- Exactly six entries are encrypted after JSON serialization: `project`, `data/file`, `data/view`, `data/logic`, `data/resource`, and `data/library`. The source guide specifies AES-128-CBC, PKCS5 padding, the literal 16-byte ASCII key `sketchwaresecure`, and the same bytes as IV. Do not alter these details.
+- Keep the archive metadata separate from ordinary Android XML. `data/view` is encrypted, sectioned JSON-lines data; it is not a `res/layout/*.xml` document. The `layoutXml` field in the current native AI project generator remains standard Android XML.
+- Activity `fileName` values are lowercase. The generated activity class is the capitalized name plus `Activity`, while its layout file is `<fileName>.xml`. A Custom View (`fileType = 1`) has no compiled Java Activity class.
+- Every screen has a matching view section and a `<fileName>.xml_fab` section. Preserve the mandatory disconnected `_fab` record as documented by the full reference.
+- Section lists in `data/file`, `data/view`, and `data/logic` use one JSON object per line without JSON array wrappers, except where the source guide explicitly defines plain text declarations.
+- Logic block references must stay within their own section. The lowest numeric block ID in each logic section is the entry point and must be a real action, not an inner expression.
+- Only use widget type codes, opcodes, event formats, and fields confirmed by the full reference. Treat every item it marks unconfirmed as unsupported; never guess.
+- Before delivering an archive, decrypt and parse all six encrypted entries and validate screen/view/logic cross-references as specified by the full source guide. Structural checks do not replace restore-and-build testing in Sketchware Neo.
+- Important integration boundary: the current AI project applier consumes its native screen JSON (`name`, `layoutXml`, `onCreateCode`, `helperMethods`) and does not itself assemble or encrypt a `.swb` archive. Never claim it produced a restorable `.swb` unless a separate archive builder actually ran and passed validation.

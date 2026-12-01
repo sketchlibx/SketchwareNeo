@@ -75,18 +75,19 @@ public class LayoutPreviewActivity extends BaseAppCompatActivity {
     }
 
     private ItemView loadViews(ArrayList<ViewBean> views) {
-        ItemView itemView = null;
-        for (ViewBean view : views) {
-            if (views.indexOf(view) == 0) {
+        ItemView rootItem = null;
+        for (int index = 0; index < views.size(); index++) {
+            ViewBean view = views.get(index);
+            if (index == 0) {
                 view.parent = "root";
                 view.parentType = 0;
                 view.preParent = null;
                 view.preParentType = -1;
-                itemView = loadView(view);
+                rootItem = loadView(view);
             } else {
                 loadView(view);
             }
         }
-        return itemView;
+        return rootItem;
     }
 }

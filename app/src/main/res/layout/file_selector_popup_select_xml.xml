@@ -7,70 +7,150 @@
     android:background="#80000000"
     android:focusable="true"
     android:focusableInTouchMode="true"
-    android:orientation="vertical"
     android:paddingTop="36dp">
 
-    <com.google.android.material.button.MaterialButtonToggleGroup
-        android:id="@+id/options_selector"
+    <LinearLayout
+        android:id="@+id/selector_content"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="32dp"
-        app:checkedButton="@id/option_view"
-        app:selectionRequired="true"
-        app:singleSelection="true">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
-        <Button
-            android:id="@+id/option_view"
-            style="@style/Widget.Material3Expressive.Button.OutlinedButton"
+        <com.google.android.material.button.MaterialButtonToggleGroup
+            android:id="@+id/options_selector"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="@string/common_word_view" />
+            android:layout_marginHorizontal="16dp"
+            android:padding="4dp"
+            app:checkedButton="@id/option_view"
+            app:selectionRequired="true"
+            app:singleSelection="true">
 
-        <Button
-            android:id="@+id/option_custom_view"
-            style="@style/Widget.Material3Expressive.Button.OutlinedButton"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/option_view"
+                style="@style/Widget.Material3Expressive.Button.TonalButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minWidth="0dp"
+                android:minHeight="44dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Activity"
+                android:textColor="@color/view_selector_tab_text"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                app:backgroundTint="@color/view_selector_tab_background"
+                app:cornerRadius="16dp"
+                app:strokeWidth="0dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/option_fragment"
+                style="@style/Widget.Material3Expressive.Button.TonalButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minWidth="0dp"
+                android:minHeight="44dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Fragment"
+                android:textColor="@color/view_selector_tab_text"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                app:backgroundTint="@color/view_selector_tab_background"
+                app:cornerRadius="16dp"
+                app:strokeWidth="0dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/option_custom_view"
+                style="@style/Widget.Material3Expressive.Button.TonalButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minWidth="0dp"
+                android:minHeight="44dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Custom View"
+                android:textColor="@color/view_selector_tab_text"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                app:backgroundTint="@color/view_selector_tab_background"
+                app:cornerRadius="16dp"
+                app:strokeWidth="0dp" />
+        </com.google.android.material.button.MaterialButtonToggleGroup>
+
+        <FrameLayout
+            android:id="@+id/selector_list_container"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="@string/common_word_custom_view" />
+            android:layout_height="0dp"
+            android:layout_weight="1">
 
-    </com.google.android.material.button.MaterialButtonToggleGroup>
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/list_xml"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_marginTop="16dp"
+                android:clipToPadding="false"
+                android:paddingBottom="104dp"
+                app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
+                tools:itemCount="4"
+                tools:listitem="@layout/file_selector_popup_select_xml_activity_item" />
 
-    <TextView
-        android:id="@+id/empty_message"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_centerInParent="true"
-        android:textColor="#ffffffff"
-        android:textSize="12sp" />
-
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/list_xml"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_below="@id/options_selector"
-        android:layout_marginTop="20dp"
-        app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
-        tools:itemCount="4"
-        tools:listitem="@layout/file_selector_popup_select_xml_activity_item" />
+            <TextView
+                android:id="@+id/empty_message"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:textColor="#ffffffff"
+                android:textSize="12sp" />
+        </FrameLayout>
+    </LinearLayout>
 
     <RelativeLayout
+        android:id="@+id/selector_bottom_bar"
         android:layout_width="match_parent"
-        android:layout_height="172dp"
+        android:layout_height="wrap_content"
         android:layout_alignParentBottom="true"
-        android:layout_centerHorizontal="true"
-        android:background="@drawable/shadow_gradient_bottom_top"
-        android:gravity="center_horizontal|bottom">
+        android:background="@android:color/transparent"
+        android:gravity="center_horizontal|bottom"
+        android:paddingTop="8dp">
 
-        <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
-            android:id="@+id/createNewView"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:id="@+id/selector_fab_row"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginHorizontal="8dp"
             android:layout_marginBottom="16dp"
-            android:text="Create new view"
-            app:icon="@drawable/ic_add_white_24dp" />
+            android:gravity="center"
+            android:orientation="horizontal">
 
+            <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+                android:id="@+id/fab_import_views"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:text="Import"
+                android:textSize="12sp"
+                app:icon="@drawable/ic_mtrl_download" />
+
+            <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+                android:id="@+id/fab_export_selected"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:text="Export selected"
+                android:textSize="12sp"
+                android:visibility="gone"
+                app:icon="@drawable/ic_mtrl_upload" />
+
+            <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+                android:id="@+id/createNewView"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Create new view"
+                android:textSize="12sp"
+                app:icon="@drawable/ic_add_white_24dp" />
+        </LinearLayout>
     </RelativeLayout>
-
 </RelativeLayout>

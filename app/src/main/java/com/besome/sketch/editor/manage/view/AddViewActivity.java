@@ -6,6 +6,7 @@ import android.transition.AutoTransition;
 import android.transition.TransitionManager;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
@@ -14,6 +15,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.appcompat.app.AlertDialog;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -31,7 +35,9 @@ import a.a.a.rq;
 import a.a.a.uq;
 import a.a.a.wB;
 import mod.hey.studios.util.Helper;
+import mod.hey.studios.project.ProjectSettings;
 import pro.sketchware.R;
+import pro.sketchware.databinding.ManageScreenActivityAddFeatureItemBinding;
 import pro.sketchware.databinding.ManageScreenActivityAddTempBinding;
 
 public class AddViewActivity extends BaseAppCompatActivity {
@@ -196,9 +202,16 @@ public class AddViewActivity extends BaseAppCompatActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        enableEdgeToEdgeNoContrast();
         super.onCreate(savedInstanceState);
         binding = ManageScreenActivityAddTempBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        ViewCompat.setOnApplyWindowInsetsListener(binding.getRoot(), (view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
 
         binding.toolbar.setTitle("Create new");
         binding.toolbar.setNavigationOnClickListener(v -> finish());
@@ -208,10 +221,14 @@ public class AddViewActivity extends BaseAppCompatActivity {
         requestCode = intent1.getIntExtra("request_code", REQUEST_CODE_ADD);
         projectFileBean = intent1.getParcelableExtra("project_file");
         projectId = intent1.getStringExtra(EXTRA_PROJECT_ID);
+        boolean openEditDetails = intent1.getBooleanExtra("open_edit_details", false);
+        String defaultPackageName = getDefaultProjectPackageName();
+        binding.defaultPackageName.setText(defaultPackageName.isEmpty() ? "Default project package" : defaultPackageName);
+        binding.packageNameSelector.check(R.id.select_default_package);
         if (projectFileBean != null) {
             binding.toolbar.setTitle("Edit " + projectFileBean.fileName);
         }
-        if (requestCode == REQUEST_CODE_EDIT && projectFileBean != null) {
+        if (requestCode == REQUEST_CODE_EDIT && projectFileBean != null && !openEditDetails) {
             MenuItem editItem = binding.toolbar.getMenu().add(Menu.NONE, MENU_EDIT_DETAILS, Menu.NONE, "Edit screen");
             editItem.setIcon(R.drawable.ic_mtrl_edit);
             editItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
@@ -244,6 +261,15 @@ public class AddViewActivity extends BaseAppCompatActivity {
             }
         });
 
+        binding.packageNameSelector.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) return;
+            boolean custom = checkedId == R.id.select_custom_package;
+            binding.defaultPackageName.setVisibility(custom ? View.GONE : View.VISIBLE);
+            binding.customPackageNameLayout.setVisibility(custom ? View.VISIBLE : View.GONE);
+            if (custom) binding.customPackageName.requestFocus();
+            binding.customPackageNameLayout.setError(null);
+        });
+
         binding.btnSave.setOnClickListener(v -> {
             if (REQUEST_CODE_EDIT == requestCode) {
                 handleEditFile();
@@ -259,8 +285,13 @@ public class AddViewActivity extends BaseAppCompatActivity {
 
         if (requestCode == REQUEST_CODE_EDIT) {
             handleEditModeInitialization();
+            if (openEditDetails) enableEditDetails();
         } else {
             handleCreateModeInitialization();
+            int initialViewType = getIntent().getIntExtra("initial_view_type", VIEW_TYPE_ACTIVITY);
+            if (initialViewType >= VIEW_TYPE_ACTIVITY && initialViewType <= VIEW_TYPE_BOTTOM_DIALOG_FRAGMENT) {
+                binding.viewTypeSelector.check(getTypeButtonId(initialViewType));
+            }
         }
         initializeItems();
     }
@@ -276,6 +307,7 @@ public class AddViewActivity extends BaseAppCompatActivity {
             projectFileBean.orientation = orientation;
             projectFileBean.keyboardSetting = keyboardSetting;
             projectFileBean.options = options;
+            saveAdvancedActivityOptions(projectFileBean);
             finishEditSuccessfully(projectFileBean);
             return;
         }
@@ -315,6 +347,15 @@ public class AddViewActivity extends BaseAppCompatActivity {
                 projectFileBean.fileType, newFileName, orientation, keyboardSetting, options);
         updated.presetName = projectFileBean.presetName;
         updated.theme = projectFileBean.theme;
+        String packageOverride = getSelectedPackageOverride(projectFileBean.packageNameOverride);
+        if (packageOverride == null) return;
+        if ("main".equalsIgnoreCase(stripScreenSuffix(projectFileBean.fileName)) && !packageOverride.isEmpty()) {
+            binding.customPackageNameLayout.setError("The launcher screen must remain in the default project package.");
+            return;
+        }
+        updated.packageNameOverride = packageOverride;
+        copyAdvancedActivityOptions(projectFileBean, updated);
+        saveAdvancedActivityOptions(updated);
 
         if (!nameOrTypeChanged) {
             projectFileBean.copy(updated);
@@ -419,6 +460,7 @@ public class AddViewActivity extends BaseAppCompatActivity {
         binding.tiName.setHint("Screen name (without type suffix)");
         binding.tiName.setError(null);
         binding.addViewTypeSelectorLayout.setVisibility(View.VISIBLE);
+        binding.packageNameSection.setVisibility(View.VISIBLE);
         binding.viewOrientationSelectorLayout.setVisibility(View.VISIBLE);
         binding.viewKeyboardSettingsSelectorLayout.setVisibility(View.VISIBLE);
         binding.edName.setText(stripScreenSuffix(projectFileBean.fileName));
@@ -427,9 +469,49 @@ public class AddViewActivity extends BaseAppCompatActivity {
         setManifestViewState(getTypeIndexFromFileName(projectFileBean.fileName) == VIEW_TYPE_ACTIVITY);
     }
 
+    private String getDefaultProjectPackageName() {
+        if (projectId == null || projectId.trim().isEmpty()) return "";
+        try {
+            return a.a.a.yB.c(a.a.a.lC.b(projectId), "my_sc_pkg_name").trim();
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    /** Returns null when a custom package is invalid; an empty string means use the project package. */
+    private String getSelectedPackageOverride(String existing) {
+        if (binding.packageNameSelector.getCheckedButtonId() != R.id.select_custom_package) return "";
+        String value = Helper.getText(binding.customPackageName).trim();
+        if (!value.matches("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*")) {
+            binding.customPackageNameLayout.setError("Enter a valid Java package name");
+            return null;
+        }
+        binding.customPackageNameLayout.setError(null);
+        return value;
+    }
+
     private void handleCreateFile() {
         String fileName = Helper.getText(binding.edName) + getSuffix(binding.viewTypeSelector);
-        ProjectFileBean projectFileBean = new ProjectFileBean(ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY, fileName, getSelectedButtonIndex(binding.screenOrientationSelector), getSelectedButtonIndex(binding.keyboardSettingsSelector), featureToolbar, !featureStatusBar, featureFab, featureDrawer);
+        String packageOverride = getSelectedPackageOverride("");
+        if (packageOverride == null) return;
+        if ("main".equalsIgnoreCase(Helper.getText(binding.edName).trim()) && !packageOverride.isEmpty()) {
+            binding.customPackageNameLayout.setError("The launcher screen must remain in the default project package.");
+            return;
+        }
+        int selectedType = getSelectedViewType();
+        int fileType = switch (selectedType) {
+            case VIEW_TYPE_FRAGMENT -> ProjectFileBean.PROJECT_FILE_TYPE_FRAGMENT;
+            case VIEW_TYPE_DIALOG_FRAGMENT -> ProjectFileBean.PROJECT_FILE_TYPE_DIALOG_FRAGMENT;
+            case VIEW_TYPE_BOTTOM_DIALOG_FRAGMENT -> ProjectFileBean.PROJECT_FILE_TYPE_SHEET;
+            default -> ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY;
+        };
+        int options = fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY
+                ? getCurrentOptions() : ProjectFileBean.OPTION_ACTIVITY_SHIFT;
+        ProjectFileBean projectFileBean = new ProjectFileBean(fileType, fileName,
+                getSelectedButtonIndex(binding.screenOrientationSelector),
+                getSelectedButtonIndex(binding.keyboardSettingsSelector), options);
+        projectFileBean.packageNameOverride = packageOverride;
+        if (fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY) saveAdvancedActivityOptions(projectFileBean);
         Intent intent = new Intent();
         intent.putExtra("project_file", projectFileBean);
         if (presetName != null) {
@@ -446,6 +528,13 @@ public class AddViewActivity extends BaseAppCompatActivity {
         binding.edName.setEnabled(false);
         binding.edName.setBackgroundResource(R.color.transparent);
         binding.tiName.setHint("Screen name");
+        binding.packageNameSection.setVisibility(View.GONE);
+        if (projectFileBean.packageNameOverride != null && !projectFileBean.packageNameOverride.trim().isEmpty()) {
+            binding.packageNameSelector.check(R.id.select_custom_package);
+            binding.customPackageName.setText(projectFileBean.packageNameOverride);
+        } else {
+            binding.packageNameSelector.check(R.id.select_default_package);
+        }
         initItem(projectFileBean.options);
         binding.addViewTypeSelectorLayout.setVisibility(View.GONE);
         if (getTypeIndexFromFileName(projectFileBean.fileName) != VIEW_TYPE_ACTIVITY) {
@@ -459,6 +548,15 @@ public class AddViewActivity extends BaseAppCompatActivity {
         binding.screenOrientationSelector.check(binding.screenOrientationSelector.getChildAt(orientation).getId());
         binding.keyboardSettingsSelector.check(binding.keyboardSettingsSelector.getChildAt(keyboardSetting).getId());
         binding.viewTypeSelector.check(getTypeButtonId(getTypeIndexFromFileName(projectFileBean.fileName)));
+        binding.switchShowWhenLocked.setChecked(projectFileBean.showWhenLocked);
+        binding.switchTurnScreenOn.setChecked(projectFileBean.turnScreenOn);
+        binding.switchExcludeFromRecents.setChecked(projectFileBean.excludeFromRecents);
+        binding.switchNoHistory.setChecked(projectFileBean.noHistory);
+        binding.switchPictureInPicture.setChecked(projectFileBean.supportsPictureInPicture);
+        binding.switchHardwareAcceleration.setChecked(!projectFileBean.disableHardwareAcceleration);
+        binding.switchConfigChanges.setChecked(projectFileBean.handleConfigChanges);
+        binding.switchEdgeToEdge.setChecked(projectFileBean.edgeToEdge);
+        setManifestViewState(getTypeIndexFromFileName(projectFileBean.fileName) == VIEW_TYPE_ACTIVITY);
 
         binding.imgKeyboard.post(() -> {
             if (binding.keyboardSettingsSelector.getCheckedButtonId() == R.id.select_hidden) {
@@ -470,12 +568,51 @@ public class AddViewActivity extends BaseAppCompatActivity {
     private void handleCreateModeInitialization() {
         featureToolbar = true;
         featureStatusBar = true;
+        binding.switchHardwareAcceleration.setChecked(true);
+        binding.switchConfigChanges.setChecked(false);
+        int compileSdk = projectId == null || projectId.isEmpty()
+                ? 0 : new ProjectSettings(projectId).getCompileSdkVersion();
+        binding.switchEdgeToEdge.setChecked(compileSdk >= 33);
         nameValidator = new YB(getApplicationContext(), binding.tiName, uq.b, screenNames);
+        setManifestViewState(true);
+    }
+
+    private void saveAdvancedActivityOptions(ProjectFileBean target) {
+        boolean isActivity = getSuffix(binding.viewTypeSelector).isEmpty();
+        target.showWhenLocked = isActivity && binding.switchShowWhenLocked.isChecked();
+        target.turnScreenOn = isActivity && binding.switchTurnScreenOn.isChecked();
+        target.excludeFromRecents = isActivity && binding.switchExcludeFromRecents.isChecked();
+        target.noHistory = isActivity && binding.switchNoHistory.isChecked();
+        target.supportsPictureInPicture = isActivity && binding.switchPictureInPicture.isChecked();
+        target.disableHardwareAcceleration = isActivity && !binding.switchHardwareAcceleration.isChecked();
+        target.handleConfigChanges = isActivity && binding.switchConfigChanges.isChecked();
+        target.edgeToEdge = isActivity && binding.switchEdgeToEdge.isChecked();
+    }
+
+    private void copyAdvancedActivityOptions(ProjectFileBean source, ProjectFileBean target) {
+        target.showWhenLocked = source.showWhenLocked;
+        target.turnScreenOn = source.turnScreenOn;
+        target.excludeFromRecents = source.excludeFromRecents;
+        target.noHistory = source.noHistory;
+        target.supportsPictureInPicture = source.supportsPictureInPicture;
+        target.disableHardwareAcceleration = source.disableHardwareAcceleration;
+        target.handleConfigChanges = source.handleConfigChanges;
+        target.edgeToEdge = source.edgeToEdge;
     }
 
 
+    private int getSelectedViewType() {
+        int checkedId = binding.viewTypeSelector.getCheckedButtonId();
+        if (checkedId == R.id.select_fragment) return VIEW_TYPE_FRAGMENT;
+        if (checkedId == R.id.select_dialogfragment) return VIEW_TYPE_DIALOG_FRAGMENT;
+        if (checkedId == R.id.select_bottomsheetdialogfragment) return VIEW_TYPE_BOTTOM_DIALOG_FRAGMENT;
+        return VIEW_TYPE_ACTIVITY;
+    }
+
     private String getSuffix(MaterialButtonToggleGroup toggleGroup) {
-        return switch (getSelectedButtonIndex(toggleGroup)) {
+        int selectedType = toggleGroup == binding.viewTypeSelector
+                ? getSelectedViewType() : getSelectedButtonIndex(toggleGroup);
+        return switch (selectedType) {
             case VIEW_TYPE_FRAGMENT -> "_fragment";
             case VIEW_TYPE_DIALOG_FRAGMENT -> "_dialog_fragment";
             case VIEW_TYPE_BOTTOM_DIALOG_FRAGMENT -> "_bottomdialog_fragment";
@@ -490,7 +627,7 @@ public class AddViewActivity extends BaseAppCompatActivity {
                 return i;
             }
         }
-        return -1;  // Return -1 if no button is selected
+        return -1;
     }
 
     public void makeTransitionAnimation(LinearLayout linearLayout) {
@@ -500,6 +637,7 @@ public class AddViewActivity extends BaseAppCompatActivity {
     }
 
     private void setManifestViewState(boolean vis) {
+        binding.activityOptionsCard.setVisibility(vis ? View.VISIBLE : View.GONE);
         if (vis) {
             resetTranslationX(binding.viewOrientationSelectorLayout);
             resetTranslationX(binding.viewKeyboardSettingsSelectorLayout);
@@ -562,9 +700,11 @@ public class AddViewActivity extends BaseAppCompatActivity {
         @NonNull
         @Override
         public ViewHolder onCreateViewHolder(ViewGroup var1, int var2) {
-            View var3 = wB.a(var1.getContext(), R.layout.manage_screen_activity_add_feature_item);
-            var3.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            return new ViewHolder(var3);
+            ManageScreenActivityAddFeatureItemBinding row = ManageScreenActivityAddFeatureItemBinding.inflate(
+                    LayoutInflater.from(var1.getContext()), var1, false);
+            row.getRoot().setLayoutParams(new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            return new ViewHolder(row);
         }
 
         public class ViewHolder extends RecyclerView.ViewHolder {
@@ -573,11 +713,11 @@ public class AddViewActivity extends BaseAppCompatActivity {
             public TextView nameTextView;
             public CheckBox featureCheckBox;
 
-            public ViewHolder(View var2) {
-                super(var2);
-                iconImageView = var2.findViewById(R.id.img_icon);
-                nameTextView = var2.findViewById(R.id.tv_name);
-                featureCheckBox = var2.findViewById(R.id.checkbox);
+            public ViewHolder(ManageScreenActivityAddFeatureItemBinding row) {
+                super(row.getRoot());
+                iconImageView = row.imgIcon;
+                nameTextView = row.tvName;
+                featureCheckBox = row.checkbox;
                 featureCheckBox.setOnCheckedChangeListener((buttonView, isChecked) -> {
                     if (!isUpdatingAdapter) {
                         layoutPosition = getLayoutPosition();

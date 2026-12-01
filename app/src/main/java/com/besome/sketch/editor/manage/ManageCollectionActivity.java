@@ -9,6 +9,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -37,8 +38,7 @@ import com.besome.sketch.editor.manage.sound.AddSoundCollectionActivity;
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.request.target.BitmapImageViewTarget;
-import com.google.android.material.button.MaterialButton;
-import com.google.android.material.card.MaterialCardView; // Added Import
+import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.navigationrail.NavigationRailView;
@@ -63,9 +63,17 @@ import mod.jbk.util.AudioMetadata;
 import mod.jbk.util.BlockUtil;
 import mod.jbk.util.SoundPlayingAdapter;
 import pro.sketchware.R;
+import pro.sketchware.databinding.ManageCollectionBinding;
+import pro.sketchware.databinding.ManageImageListItemBinding;
+import pro.sketchware.databinding.ManageSoundListItemBinding;
+import pro.sketchware.databinding.ManageFontListItemBinding;
+import pro.sketchware.databinding.ManageCollectionWidgetListItemBinding;
+import pro.sketchware.databinding.ManageCollectionBlockListItemBinding;
+import pro.sketchware.databinding.ManageCollectionMoreBlockListItemBinding;
 import pro.sketchware.utility.SketchwareUtil;
 
 public class ManageCollectionActivity extends BaseAppCompatActivity implements View.OnClickListener {
+    private ManageCollectionBinding binding;
     private static final int REQUEST_CODE_ADD_IMAGE_DIALOG = 267;
     private static final int REQUEST_CODE_SHOW_IMAGE_DETAILS = 268;
     private static final int REQUEST_CODE_ADD_SOUND_DIALOG = 269;
@@ -290,25 +298,25 @@ public class ManageCollectionActivity extends BaseAppCompatActivity implements V
     }
 
     private void initialize() {
-        Toolbar toolbar = findViewById(R.id.toolbar);
+        Toolbar toolbar = binding.toolbar.toolbar;
         setSupportActionBar(toolbar);
-        findViewById(R.id.layout_main_logo).setVisibility(View.GONE);
+        binding.toolbar.layoutMainLogo.setVisibility(View.GONE);
         Objects.requireNonNull(getSupportActionBar()).setTitle(Helper.getResString(R.string.design_actionbar_title_manager_collection));
         getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         getSupportActionBar().setDisplayShowTitleEnabled(true);
         toolbar.setNavigationOnClickListener(v -> { if (!mB.a()) onBackPressed(); });
 
-        noItemsLayout = findViewById(R.id.layout_no_collections);
-        categories = findViewById(R.id.category_list);
-        collection = findViewById(R.id.collection_list);
+        noItemsLayout = binding.layoutNoCollections;
+        categories = binding.categoryList;
+        collection = binding.collectionList;
         collectionAdapter = new CollectionAdapter(collection);
         collection.setAdapter(collectionAdapter);
-        fab = findViewById(R.id.fab);
+        fab = binding.fab;
         fab.setOnClickListener(this);
-        actionButtonGroup = findViewById(R.id.layout_btn_group);
+        actionButtonGroup = binding.layoutBtnGroup;
 
-        MaterialButton delete = findViewById(R.id.btn_delete);
-        MaterialButton cancel = findViewById(R.id.btn_cancel);
+        Button delete = binding.btnDelete;
+        Button cancel = binding.btnCancel;
         delete.setText(Helper.getResString(R.string.common_word_delete));
         cancel.setText(Helper.getResString(R.string.common_word_cancel));
         delete.setOnClickListener(v -> confirmDeletion());
@@ -363,7 +371,8 @@ public class ManageCollectionActivity extends BaseAppCompatActivity implements V
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         if (!isStoragePermissionGranted()) finish();
-        setContentView(R.layout.manage_collection);
+        binding = ManageCollectionBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
         initialize();
     }
 
@@ -505,12 +514,12 @@ public class ManageCollectionActivity extends BaseAppCompatActivity implements V
         @NonNull @Override public SoundPlayingAdapter.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             LayoutInflater in = LayoutInflater.from(parent.getContext());
             return switch (viewType) {
-                case 0 -> new ImageCollectionViewHolder(in.inflate(R.layout.manage_image_list_item, parent, false));
-                case 1 -> new SoundCollectionViewHolder(in.inflate(R.layout.manage_sound_list_item, parent, false));
-                case 2 -> new FontCollectionViewHolder(in.inflate(R.layout.manage_font_list_item, parent, false));
-                case 3 -> new WidgetCollectionViewHolder(in.inflate(R.layout.manage_collection_widget_list_item, parent, false));
-                case 4 -> new BlockCollectionViewHolder(in.inflate(R.layout.manage_collection_block_list_item, parent, false));
-                default -> new MoreBlockCollectionViewHolder(in.inflate(R.layout.manage_collection_more_block_list_item, parent, false));
+                case 0 -> new ImageCollectionViewHolder(ManageImageListItemBinding.inflate(in, parent, false));
+                case 1 -> new SoundCollectionViewHolder(ManageSoundListItemBinding.inflate(in, parent, false));
+                case 2 -> new FontCollectionViewHolder(ManageFontListItemBinding.inflate(in, parent, false));
+                case 3 -> new WidgetCollectionViewHolder(ManageCollectionWidgetListItemBinding.inflate(in, parent, false));
+                case 4 -> new BlockCollectionViewHolder(ManageCollectionBlockListItemBinding.inflate(in, parent, false));
+                default -> new MoreBlockCollectionViewHolder(ManageCollectionMoreBlockListItemBinding.inflate(in, parent, false));
             };
         }
 
@@ -594,10 +603,10 @@ public class ManageCollectionActivity extends BaseAppCompatActivity implements V
             public final View cardView; public final CheckBox checkBox;
             public final ImageView blockIcon, delete; public final TextView name;
             public final LinearLayout deleteContainer;
-            public BlockCollectionViewHolder(View v) {
-                super(v); cardView = v.findViewById(R.id.layout_item); checkBox = v.findViewById(R.id.chk_select);
-                blockIcon = v.findViewById(R.id.img_block); delete = v.findViewById(R.id.img_delete);
-                name = v.findViewById(R.id.tv_block_name); deleteContainer = v.findViewById(R.id.delete_img_container);
+            public BlockCollectionViewHolder(ManageCollectionBlockListItemBinding row) {
+                super(row.getRoot()); cardView = row.layoutItem; checkBox = row.chkSelect;
+                blockIcon = row.imgBlock; delete = row.imgDelete;
+                name = row.tvBlockName; deleteContainer = row.deleteImgContainer;
                 checkBox.setVisibility(View.GONE);
                 cardView.setOnClickListener(view -> { if (selectingToBeDeletedItems) { bSelected(getLayoutPosition()); } else openBlockDetails(getLayoutPosition()); });
                 cardView.setOnLongClickListener(view -> { changeDeletingItemsState(true); bSelected(getLayoutPosition()); return true; });
@@ -609,10 +618,10 @@ public class ManageCollectionActivity extends BaseAppCompatActivity implements V
             public final View cardView; public final CheckBox checkBox;
             public final ImageView delete; public final TextView name, preview;
             public final LinearLayout deleteContainer;
-            public FontCollectionViewHolder(View v) {
-                super(v); cardView = v.findViewById(R.id.layout_item); checkBox = v.findViewById(R.id.chk_select);
-                delete = v.findViewById(R.id.img_delete); name = v.findViewById(R.id.tv_font_name);
-                deleteContainer = v.findViewById(R.id.delete_img_container); preview = v.findViewById(R.id.tv_font_preview);
+            public FontCollectionViewHolder(ManageFontListItemBinding row) {
+                super(row.getRoot()); cardView = row.layoutItem; checkBox = row.chkSelect;
+                delete = row.imgDelete; name = row.tvFontName;
+                deleteContainer = row.deleteImgContainer; preview = row.tvFontPreview;
                 checkBox.setVisibility(View.GONE);
                 cardView.setOnClickListener(view -> { if (selectingToBeDeletedItems) { bSelected(getLayoutPosition()); } else openFontDetails(getLayoutPosition()); });
                 cardView.setOnLongClickListener(view -> { changeDeletingItemsState(true); bSelected(getLayoutPosition()); return true; });
@@ -623,10 +632,10 @@ public class ManageCollectionActivity extends BaseAppCompatActivity implements V
         private class ImageCollectionViewHolder extends SoundlessViewHolder {
             public final View root; public final CheckBox checkBox; public final TextView name;
             public final ImageView image, delete, ninePatchIcon; public final LinearLayout deleteContainer;
-            public ImageCollectionViewHolder(View v) {
-                super(v); root = v; checkBox = v.findViewById(R.id.chk_select); name = v.findViewById(R.id.tv_image_name);
-                image = v.findViewById(R.id.img); delete = v.findViewById(R.id.img_delete);
-                deleteContainer = v.findViewById(R.id.delete_img_container); ninePatchIcon = v.findViewById(R.id.img_nine_patch);
+            public ImageCollectionViewHolder(ManageImageListItemBinding row) {
+                super(row.getRoot()); root = row.getRoot(); checkBox = row.chkSelect; name = row.tvImageName;
+                image = row.img; delete = row.imgDelete;
+                deleteContainer = row.deleteImgContainer; ninePatchIcon = row.imgNinePatch;
                 checkBox.setVisibility(View.GONE);
                 image.setOnClickListener(view -> { if (selectingToBeDeletedItems) { bSelected(getLayoutPosition()); } else openImageDetails(getLayoutPosition()); });
                 image.setOnLongClickListener(view -> { changeDeletingItemsState(true); bSelected(getLayoutPosition()); return true; });
@@ -638,10 +647,10 @@ public class ManageCollectionActivity extends BaseAppCompatActivity implements V
             public final View cardView; public final CheckBox checkBox;
             public final ImageView delete; public final LinearLayout deleteContainer;
             public final TextView name; public final RelativeLayout blockArea;
-            public MoreBlockCollectionViewHolder(View v) {
-                super(v); cardView = v.findViewById(R.id.layout_item); checkBox = v.findViewById(R.id.chk_select);
-                delete = v.findViewById(R.id.img_delete); deleteContainer = v.findViewById(R.id.delete_img_container);
-                name = v.findViewById(R.id.tv_block_name); blockArea = v.findViewById(R.id.block_area);
+            public MoreBlockCollectionViewHolder(ManageCollectionMoreBlockListItemBinding row) {
+                super(row.getRoot()); cardView = row.layoutItem; checkBox = row.chkSelect;
+                delete = row.imgDelete; deleteContainer = row.deleteImgContainer;
+                name = row.tvBlockName; blockArea = row.blockArea;
                 checkBox.setVisibility(View.GONE);
                 cardView.setOnClickListener(view -> { if (selectingToBeDeletedItems) { bSelected(getLayoutPosition()); } else openMoreBlockDetails(getLayoutPosition()); });
                 cardView.setOnLongClickListener(view -> { changeDeletingItemsState(true); bSelected(getLayoutPosition()); return true; });
@@ -654,12 +663,12 @@ public class ManageCollectionActivity extends BaseAppCompatActivity implements V
             public final LinearLayout deleteContainer; public final View cardView;
             public final CheckBox checkBox; public final ImageView album, delete, play;
             public AudioMetadata audioMetadata;
-            public SoundCollectionViewHolder(View v) {
-                super(v); cardView = v.findViewById(R.id.layout_item); checkBox = v.findViewById(R.id.chk_select);
-                album = v.findViewById(R.id.img_album); name = v.findViewById(R.id.tv_sound_name);
-                play = v.findViewById(R.id.img_play); delete = v.findViewById(R.id.img_delete);
-                currentPosition = v.findViewById(R.id.tv_currenttime); playbackProgress = v.findViewById(R.id.prog_playtime);
-                totalDuration = v.findViewById(R.id.tv_endtime); deleteContainer = v.findViewById(R.id.delete_img_container);
+            public SoundCollectionViewHolder(ManageSoundListItemBinding row) {
+                super(row.getRoot()); cardView = row.layoutItem; checkBox = row.chkSelect;
+                album = row.imgAlbum; name = row.tvSoundName;
+                play = row.imgPlay; delete = row.imgDelete;
+                currentPosition = row.tvCurrenttime; playbackProgress = row.progPlaytime;
+                totalDuration = row.tvEndtime; deleteContainer = row.deleteImgContainer;
                 checkBox.setVisibility(View.GONE);
                 play.setOnClickListener(view -> soundPlayer.onPlayPressed(getLayoutPosition()));
                 cardView.setOnClickListener(view -> { if (selectingToBeDeletedItems) { bSelected(getLayoutPosition()); } else openSoundDetails(getLayoutPosition()); });
@@ -674,10 +683,10 @@ public class ManageCollectionActivity extends BaseAppCompatActivity implements V
             public final View cardView; public final CheckBox checkBox;
             public final ImageView widgetIcon, delete; public final TextView name;
             public final LinearLayout deleteContainer;
-            public WidgetCollectionViewHolder(View v) {
-                super(v); cardView = v.findViewById(R.id.layout_item); checkBox = v.findViewById(R.id.chk_select);
-                widgetIcon = v.findViewById(R.id.img_widget); delete = v.findViewById(R.id.img_delete);
-                name = v.findViewById(R.id.tv_widget_name); deleteContainer = v.findViewById(R.id.delete_img_container);
+            public WidgetCollectionViewHolder(ManageCollectionWidgetListItemBinding row) {
+                super(row.getRoot()); cardView = row.layoutItem; checkBox = row.chkSelect;
+                widgetIcon = row.imgWidget; delete = row.imgDelete;
+                name = row.tvWidgetName; deleteContainer = row.deleteImgContainer;
                 checkBox.setVisibility(View.GONE);
                 cardView.setOnClickListener(view -> { if (selectingToBeDeletedItems) { bSelected(getLayoutPosition()); } else openWidgetDetails(getLayoutPosition()); });
                 cardView.setOnLongClickListener(view -> { changeDeletingItemsState(true); bSelected(getLayoutPosition()); return true; });

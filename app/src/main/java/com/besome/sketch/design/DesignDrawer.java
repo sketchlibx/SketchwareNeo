@@ -37,6 +37,7 @@ public class DesignDrawer extends LinearLayout {
     private final View.OnClickListener drawerItemClickListener = v -> {
         Activity activity = (Activity) getContext();
         if (!(activity instanceof DesignActivity designActivity)) return;
+        designActivity.closeDesignDrawer();
         int id = v.getId();
 
         if (id == R.id.item_library_manager) {
@@ -49,6 +50,8 @@ public class DesignDrawer extends LinearLayout {
             designActivity.toSoundManager();
         } else if (id == R.id.item_font_manager) {
             designActivity.toFontManager();
+        } else if (id == R.id.item_lottie_manager) {
+            designActivity.toLottieManager();
         } else if (id == R.id.item_java_manager) {
             designActivity.toJavaManager();
         } else if (id == R.id.item_cpp_manager) {
@@ -140,6 +143,7 @@ public class DesignDrawer extends LinearLayout {
         addDrawerItem(R.id.item_image_manager, R.drawable.ic_mtrl_image, R.string.design_drawer_menu_title_image, R.string.design_drawer_menu_description_image, content);
         addDrawerItem(R.id.item_sound_manager, R.drawable.ic_mtrl_music, R.string.design_drawer_menu_title_sound, R.string.design_drawer_menu_description_sound, content);
         addDrawerItem(R.id.item_font_manager, R.drawable.ic_mtrl_font, R.string.design_drawer_menu_title_font, R.string.design_drawer_menu_description_font, content);
+        addDrawerItem(R.id.item_lottie_manager, R.drawable.ic_mtrl_animation, R.string.design_drawer_menu_title_lottie, R.string.design_drawer_menu_description_lottie, content);
         addDrawerItem(R.id.item_java_manager, R.drawable.ic_mtrl_java, R.string.text_title_menu_java, R.string.text_subtitle_menu_java, content);
         addDrawerItem(R.id.item_cpp_manager, R.drawable.ic_mtrl_cpp, R.string.text_title_menu_cpp, R.string.text_subtitle_menu_cpp, content);
         addDrawerItem(R.id.item_resource_manager, R.drawable.ic_mtrl_folder, R.string.text_title_menu_resource, R.string.text_subtitle_menu_resource, content);

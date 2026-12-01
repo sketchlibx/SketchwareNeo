@@ -34,7 +34,7 @@ import pro.sketchware.utility.InvokeUtil;
 
 public class ViewBeanParser {
 
-    private static final int[] viewsCount = new int[100];
+    private final Map<Integer, Integer> viewCounts = new HashMap<>();
     private final XmlPullParser parser;
     private boolean skipRoot;
     private Pair<String, Map<String, String>> rootAttributes;
@@ -60,7 +60,7 @@ public class ViewBeanParser {
         parser.setInput(reader);
     }
 
-    public static String generateUniqueId(Set<String> ids, int type, String className) {
+    public String generateUniqueId(Set<String> ids, int type, String className) {
         String prefix;
         if (type == ViewBean.VIEW_TYPE_LAYOUT_CONSTRAINT) {
             prefix = "constraintLayout";
@@ -71,7 +71,7 @@ public class ViewBeanParser {
         } else {
             prefix = wq.b(type);
         }
-        
+
         var name = ViewBean.getViewTypeName(type);
         if (type != ViewBean.VIEW_TYPE_LAYOUT_VSCROLLVIEW
                 && type != ViewBean.VIEW_TYPE_LAYOUT_HSCROLLVIEW) {
@@ -81,13 +81,14 @@ public class ViewBeanParser {
                 prefix = getSnakeCaseId(className);
             }
         }
-        int count = ++viewsCount[type];
+        int count = viewCounts.getOrDefault(type, 0) + 1;
         String id = prefix + count;
 
         while (ids.contains(id)) {
-            count = ++viewsCount[type];
+            count++;
             id = prefix + count;
         }
+        viewCounts.put(type, count);
 
         return id;
     }
@@ -198,15 +199,15 @@ public class ViewBeanParser {
                         }
                         rootAttributes = Pair.create(name, attributes);
                         isRootSkipped = true;
-                        break; 
+                        break;
                     }
-                    
+
                     var className = getNameFromTag(name);
                     int type = getViewTypeByClassName(name);
 
                     String attrId = parser.getAttributeValue(null, "android:id");
                     String id = "";
-                    
+
                     if (className.equals("include")) {
                         if (attrId != null && !attrId.isEmpty()) {
                             id = parseReferName(attrId, "/");
@@ -247,14 +248,14 @@ public class ViewBeanParser {
                                 break;
                             }
                         }
-                    } 
-                    
+                    }
+
                     if (!oldBeanFound && name.contains(".")) {
                         if (type == ViewBean.VIEW_TYPE_LAYOUT_CONSTRAINT || className.equals("ConstraintLayout")) {
                             isCustom = false;
-                            convert = "androidx.constraintlayout.widget.ConstraintLayout"; 
+                            convert = "androidx.constraintlayout.widget.ConstraintLayout";
                         } else if (name.equals("androidx.coordinatorlayout.widget.CoordinatorLayout")) {
-                            isCustom = true; 
+                            isCustom = true;
                             convert = name;
                             type = ViewBean.VIEW_TYPE_LAYOUT_LINEAR;
                         } else {
@@ -273,11 +274,11 @@ public class ViewBeanParser {
 
                     ViewBean parent = viewStack.isEmpty() ? null : viewStack.peek();
                     int parentType = rootAttributes != null ? getViewTypeByClassName(rootAttributes.first) : ViewBean.VIEW_TYPE_LAYOUT_LINEAR;
-                    
+
                     bean.parent = parent != null ? parent.id : "root";
-                    
+
                     bean.parentType = bean.parent.equals("root") ? parentType : parent.type;
-                    
+
                     bean.index = index;
                     Map<String, String> attributes = new LinkedHashMap<>();
                     for (int i = 0; i < parser.getAttributeCount(); i++) {
@@ -285,7 +286,7 @@ public class ViewBeanParser {
                             attributes.put(parser.getAttributeName(i), parser.getAttributeValue(i));
                         }
                     }
-                    
+
                     beansAttributes.put(id, attributes);
                     beans.add(bean);
                     ids.add(id);
@@ -303,7 +304,7 @@ public class ViewBeanParser {
             }
             parser.next();
         }
-        
+
         for (ViewBean bean : beans) {
             var attr = beansAttributes.getOrDefault(bean.id, null);
             if (attr != null) {

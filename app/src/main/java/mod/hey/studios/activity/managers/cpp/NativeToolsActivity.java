@@ -1,14 +1,19 @@
 package mod.hey.studios.activity.managers.cpp;
 
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -17,11 +22,17 @@ import com.besome.sketch.lib.base.BaseAppCompatActivity;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 
 import java.io.File;
 import java.text.DecimalFormat;
+import java.util.List;
 
+import neo.sketchware.buildtools.NativeToolchainActivity;
 import pro.sketchware.R;
+import pro.sketchware.diagnostics.CrashlyticsReporter;
 import pro.sketchware.databinding.ManageLibraryNativeToolsBinding;
 import pro.sketchware.utility.FilePathUtil;
 import pro.sketchware.utility.SketchwareUtil;
@@ -35,7 +46,7 @@ public class NativeToolsActivity extends BaseAppCompatActivity {
     private ManageLibraryNativeToolsBinding binding;
     private String sc_id;
 
-    public static boolean isEnabled(android.content.Context context, String sc_id) {
+    public static boolean isEnabled(Context context, String sc_id) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         return prefs.getBoolean(KEY_PREFIX + sc_id, false);
     }
@@ -91,14 +102,8 @@ public class NativeToolsActivity extends BaseAppCompatActivity {
             refreshSourceInfo();
         }
 
-        binding.btnManageToolchain.setOnClickListener(v -> {
-            if (InbuiltNdkManager.isNdkInstalled(this)) {
-                showNdkManagerDialog();
-            } else {
-                showNdkInstallDialog();
-            }
-        });
-
+        binding.btnManageToolchain.setOnClickListener(v ->
+                startActivity(new Intent(this, NativeToolchainActivity.class)));
         refreshToolchainStatus();
     }
 
@@ -123,9 +128,9 @@ public class NativeToolsActivity extends BaseAppCompatActivity {
         String path = new FilePathUtil().getPathCpp(sc_id);
         binding.tvSourcePath.setText(path);
 
-        File dir = new File(android.net.Uri.parse(path).getPath() != null
-                ? android.net.Uri.parse(path).getPath() : path);
-                
+        String parsedPath = Uri.parse(path).getPath();
+        File dir = new File(parsedPath == null ? path : parsedPath);
+
         new Thread(() -> {
             int fileCount = countFilesRecursive(dir);
             runOnUiThread(() -> {
@@ -204,7 +209,7 @@ public class NativeToolsActivity extends BaseAppCompatActivity {
     }
 
     private void showNdkManagerDialog() {
-        java.util.List<String> versions = InbuiltNdkManager.listInstalledNdkVersions(this);
+        List<String> versions = InbuiltNdkManager.listInstalledNdkVersions(this);
         String message = versions.isEmpty()
                 ? "No NDK installation detected."
                 : "Installed: " + String.join(", ", versions);
@@ -221,7 +226,7 @@ public class NativeToolsActivity extends BaseAppCompatActivity {
                 .show();
     }
 
-    private void showNdkDeleteDialog(java.util.List<String> versions) {
+    private void showNdkDeleteDialog(List<String> versions) {
         if (versions.isEmpty()) return;
         String[] items = versions.toArray(new String[0]);
         boolean[] checked = new boolean[items.length];
@@ -258,10 +263,10 @@ public class NativeToolsActivity extends BaseAppCompatActivity {
         int dp16 = SketchwareUtil.dpToPx(16);
         layout.setPadding(dp24, dp16, dp24, dp16);
 
-        com.google.android.material.textfield.TextInputLayout til = new com.google.android.material.textfield.TextInputLayout(this);
+        TextInputLayout til = new TextInputLayout(this);
         til.setHint("Paste NDK Zip Link (aarch64)");
 
-        com.google.android.material.textfield.TextInputEditText et = new com.google.android.material.textfield.TextInputEditText(this);
+        TextInputEditText et = new TextInputEditText(this);
         et.setText("https://github.com/MrIkso/AndroidIDE-NDK/releases/download/ndk/android-ndk-r26b-aarch64.zip");
         til.addView(et);
         layout.addView(til);
@@ -285,22 +290,22 @@ public class NativeToolsActivity extends BaseAppCompatActivity {
         layout.setOrientation(LinearLayout.VERTICAL);
         int dp24 = SketchwareUtil.dpToPx(24);
         layout.setPadding(dp24, dp24, dp24, dp24);
-        layout.setGravity(android.view.Gravity.CENTER);
+        layout.setGravity(Gravity.CENTER);
 
         TextView statusText = new TextView(this);
         statusText.setText("Initializing Download...");
         statusText.setTextSize(14f);
-        statusText.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        statusText.setTypeface(Typeface.DEFAULT_BOLD);
         statusText.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnSurface));
         statusText.setPadding(0, 0, 0, SketchwareUtil.dpToPx(16));
 
-        com.google.android.material.progressindicator.LinearProgressIndicator progressIndicator = new com.google.android.material.progressindicator.LinearProgressIndicator(this);
+        LinearProgressIndicator progressIndicator = new LinearProgressIndicator(this);
         progressIndicator.setIndeterminate(true);
 
         layout.addView(statusText);
         layout.addView(progressIndicator, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        androidx.appcompat.app.AlertDialog progressDialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog progressDialog = new MaterialAlertDialogBuilder(this)
                 .setTitle("Setting up C/C++ compiler")
                 .setView(layout)
                 .setCancelable(false)
@@ -309,30 +314,40 @@ public class NativeToolsActivity extends BaseAppCompatActivity {
         InbuiltNdkManager.installNdkAndCmake(this, url, new InbuiltNdkManager.InstallCallback() {
             @Override
             public void onProgress(String message, int progress, boolean isIndeterminate) {
-                statusText.setText(message);
-                if (isIndeterminate) {
-                    if (!progressIndicator.isIndeterminate()) progressIndicator.setIndeterminate(true);
-                } else {
-                    if (progressIndicator.isIndeterminate()) progressIndicator.setIndeterminate(false);
-                    progressIndicator.setProgressCompat(progress, true);
-                }
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    statusText.setText(message);
+                    if (isIndeterminate) {
+                        if (!progressIndicator.isIndeterminate()) progressIndicator.setIndeterminate(true);
+                    } else {
+                        if (progressIndicator.isIndeterminate()) progressIndicator.setIndeterminate(false);
+                        progressIndicator.setProgressCompat(progress, true);
+                    }
+                });
             }
 
             @Override
             public void onSuccess() {
-                progressDialog.dismiss();
-                SketchwareUtil.toast("NDK and CMake installed successfully!");
-                refreshToolchainStatus();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    progressDialog.dismiss();
+                    SketchwareUtil.toast("NDK and CMake installed successfully!");
+                    refreshToolchainStatus();
+                });
             }
 
             @Override
             public void onError(String error) {
-                progressDialog.dismiss();
-                new MaterialAlertDialogBuilder(NativeToolsActivity.this)
-                        .setTitle("Installation Failed")
-                        .setMessage(error)
-                        .setPositiveButton("OK", null)
-                        .show();
+                CrashlyticsReporter.record(getApplicationContext(), new IllegalStateException(error), "ndk_install", sc_id);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    progressDialog.dismiss();
+                    new MaterialAlertDialogBuilder(NativeToolsActivity.this)
+                            .setTitle("Installation Failed")
+                            .setMessage(error)
+                            .setPositiveButton("OK", null)
+                            .show();
+                });
             }
         });
     }

@@ -350,8 +350,7 @@ public class ManageAssetsActivity extends BaseAppCompatActivity {
             FileUtil.makeDir(fpu.getPathAssets(sc_id));
         }
 
-        isTreeViewEnabled = ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_TREE_VIEW)
-                && ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_ASSETS_TREE_VIEW);
+        isTreeViewEnabled = ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_TREE_VIEW);
 
         if (isTreeViewEnabled) {
             if (rootNodes.isEmpty()) {
@@ -496,7 +495,7 @@ public class ManageAssetsActivity extends BaseAppCompatActivity {
             }));
         }
 
-        layout.addView(createSheetItem("Rename", R.drawable.ic_mtrl_edit, () -> { bottomSheet.dismiss(); showRenameDialog(position); }));
+        layout.addView(createSheetItem("Rename", R.drawable.ic_mtrl_rename, () -> { bottomSheet.dismiss(); showRenameDialog(position); }));
         layout.addView(createSheetItem("Delete", R.drawable.ic_delete_white_24dp, () -> { bottomSheet.dismiss(); showDeleteDialog(position); }));
 
         bottomSheet.setContentView(layout);

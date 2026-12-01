@@ -33,6 +33,10 @@ import android.os.Vibrator;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextPaint;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.Log;
@@ -131,6 +135,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
@@ -150,6 +156,7 @@ import mod.jbk.util.LogUtil;
 import mod.pranav.viewbinding.ViewBindingBuilder;
 import mod.sketchlibx.project.editor.BlocksConverter;
 
+import neo.sketchware.ai.AiLogicInstaller;
 import neo.sketchware.ai.AiResponseCallback;
 import neo.sketchware.ai.LogicGenTask;
 import neo.sketchware.plugin.NeoBlockConverter;
@@ -209,6 +216,8 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     private Vibrator vibrator;
     private LinearLayout J, K;
     private FloatingActionButton openBlocksMenuButton;
+    private FloatingActionButton blockToolsButton;
+    private LinearLayout fabRow;
     private LogicTopMenu logicTopMenu;
     private LogicEditorDrawer O;
     private ObjectAnimator U, V, ba, ca, fa, ga;
@@ -226,6 +235,9 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     private int minDist, S, x, y;
     private int T = -30;
     private View currentTouchedView;
+    private Ss currentTouchedInputView;
+    private boolean currentTouchedInput;
+    private boolean longPressActionShown;
     private boolean G, isDragged, W, X, da, ea, ha, ia;
     private ArrayList<BlockBean> savedBlockBean = new ArrayList<>();
     private final Runnable longPressed = this::r;
@@ -238,6 +250,21 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     private TextView editorStatusChangesText;
     private TextView editorStatusProblemText;
     private View editorStatusCard;
+    private View minimapCard;
+    private LogicMinimapView minimapView;
+    private final Runnable hideMinimapRunnable = () -> {
+        if (minimapCard == null) return;
+        minimapCard.animate().alpha(0f).setDuration(180).withEndAction(() -> {
+            if (minimapCard != null) minimapCard.setVisibility(View.GONE);
+        }).start();
+    };
+    private final Runnable minimapRefreshRunnable = new Runnable() {
+        @Override public void run() {
+            if (minimapCard == null || minimapCard.getVisibility() != View.VISIBLE) return;
+            minimapView.invalidate();
+            minimapView.postDelayed(this, 120);
+        }
+    };
     private View editorStatusProblemChip;
     private FrameLayout editorNotesOverlay;
     private boolean editorBlocksReady;
@@ -327,6 +354,10 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
                         bean.spec = "charSeq";
                     }
                     Rs block = b(bean);
+                    if (bean.disabled) {
+                        block.getBean().disabled = true;
+                        block.setAlpha(0.45f);
+                    }
                     int blockId = (Integer) block.getTag();
                     blockIdsAndBlocks.put(blockId, block);
                     o.g = Math.max(o.g, blockId + 1);
@@ -425,6 +456,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
                 h();
                 updateEditorStatus();
                 updateBlockNotePositions();
+                focusRequestedBlock();
                 continuePendingExit();
             }
         });
@@ -1868,7 +1900,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             params.gravity = Gravity.CENTER | Gravity.BOTTOM;
             int dimension = (int) getResources().getDimension(R.dimen.action_button_margin);
             params.setMargins(dimension, dimension, dimension, dimension);
-            openBlocksMenuButton.setLayoutParams(params);
+            fabRow.setLayoutParams(params);
             layoutParams = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
             layoutParams.addRule(RelativeLayout.ALIGN_PARENT_TOP);
             layoutParams.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
@@ -1876,11 +1908,11 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             orientation = LinearLayout.HORIZONTAL;
         } else {
             K.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) wB.a(this, 240.0f)));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             params.gravity = Gravity.CENTER | Gravity.RIGHT;
             int dimension2 = (int) getResources().getDimension(R.dimen.action_button_margin);
             params.setMargins(dimension2, dimension2, dimension2, dimension2);
-            openBlocksMenuButton.setLayoutParams(params);
+            fabRow.setLayoutParams(params);
             layoutParams = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             layoutParams.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
             layoutParams.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
@@ -2209,6 +2241,33 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         dummy = findViewById(R.id.dummy);
         viewLogicEditor = findViewById(R.id.editor);
         o = viewLogicEditor.getBlockPane();
+        minimapCard = findViewById(R.id.editor_minimap_card);
+        minimapView = findViewById(R.id.editor_minimap);
+        minimapView.setEventLabel(eventText);
+        viewLogicEditor.setHorizontalScrollEnabled(true);
+        minimapView.bind(o, viewLogicEditor, new LogicMinimapView.Navigator() {
+            @Override public float getZoom() {
+                return editorZoom;
+            }
+
+            @Override public void scrollBy(float dx, float dy) {
+                viewLogicEditor.scrollBy(0, Math.round(dy));
+                showMinimap();
+            }
+        });
+        ((LogicEditorSurface) findViewById(R.id.editor_surface)).setPinchListener(new LogicEditorSurface.PinchListener() {
+            @Override public void onPinchStart() {
+                showMinimap();
+            }
+
+            @Override public void onPinch(float scaleFactor) {
+                setEditorZoom(editorZoom * scaleFactor);
+            }
+
+            @Override public void onPinchEnd() {
+                showMinimap();
+            }
+        });
         editorStatusText = findViewById(R.id.editor_status_text);
         editorStatusChangesText = findViewById(R.id.editor_status_changes);
         editorStatusProblemText = findViewById(R.id.editor_status_problem_text);
@@ -2233,6 +2292,9 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         K = findViewById(R.id.area_palette);
         openBlocksMenuButton = findViewById(R.id.fab_toggle_palette);
         openBlocksMenuButton.setOnClickListener(v -> e(!X));
+        fabRow = findViewById(R.id.layout_fab_row);
+        blockToolsButton = findViewById(R.id.fab_block_tools);
+        blockToolsButton.setOnClickListener(v -> showBlockToolsDialog());
         logicTopMenu = findViewById(R.id.top_menu);
         O = findViewById(R.id.right_drawer);
         findViewById(R.id.search_header).setOnClickListener(v -> paletteSelector.showSearchDialog());
@@ -2749,58 +2811,139 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     }
 
     private void showEmptyInputs() {
-        ArrayList<BlockBean> blocks = getDiagnosticBlocks();
-        ArrayList<BlockBean> emptyBlocks = new ArrayList<>();
-        ArrayList<String> labels = new ArrayList<>();
-        if (blocks != null) {
-            for (BlockBean bean : blocks) {
-                if (bean == null || bean.id == null) continue;
-                final Rs block;
-                try {
-                    block = o.a(Integer.parseInt(bean.id));
-                } catch (RuntimeException invalidId) {
-                    continue;
-                }
-                if (block == null || block.getBlockType() != 0 || block.V == null) continue;
-                int emptyCount = 0;
-                for (int i = 0; i < block.V.size(); i++) {
-                    if (block.V.get(i) instanceof Ss && isEmptyParameter(bean, i)) emptyCount++;
-                }
-                if (emptyCount > 0) {
-                    emptyBlocks.add(bean);
-                    String name = bean.spec == null || bean.spec.trim().isEmpty() ? "Block" : bean.spec;
-                    labels.add(name + "  ·  " + emptyCount + " empty input" + (emptyCount == 1 ? "" : "s"));
-                }
-            }
-        }
-        if (emptyBlocks.isEmpty()) {
-            SketchwareUtil.toast("No empty inputs found");
+        ArrayList<EditorProblem> problems = collectEditorProblems();
+        if (problems.isEmpty()) {
+            SketchwareUtil.toast("No problems found in this event");
             updateEditorStatus();
             return;
         }
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("Empty inputs (" + emptyBlocks.size() + " blocks)")
-                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
-                    try {
-                        BlockBean bean = emptyBlocks.get(which);
-                        int blockId = Integer.parseInt(bean.id);
-                        Rs block = o.a(blockId);
-                        if (block == null || block.V == null) return;
-                        View firstInput = null;
-                        for (int i = 0; i < block.V.size(); i++) {
-                            View inputView = block.V.get(i);
-                            if (inputView instanceof Ss && isEmptyParameter(bean, i)) {
-                                if (firstInput == null) firstInput = inputView;
-                                highlightEmptyInput(inputView);
-                            }
-                        }
-                        if (firstInput != null) scrollEditorToView(firstInput);
-                        else scrollEditorToView(block);
-                    } catch (RuntimeException ignored) {
-                    }
-                })
-                .setNegativeButton(R.string.common_word_close, null)
-                .show();
+        BottomSheetDialog sheet = new BottomSheetDialog(this);
+        float density = getResources().getDisplayMetrics().density;
+        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        int onSurface = ThemeUtils.getColor(this, R.attr.colorOnSurface);
+        int onSurfaceVariant = ThemeUtils.getColor(this, R.attr.colorOnSurfaceVariant);
+        int errorBackground = night ? 0xFF3D2020 : 0xFFFCE8E8;
+        int errorText = night ? 0xFFFFB4AB : 0xFFB3363B;
+        int warningBackground = night ? 0xFF3A2D14 : 0xFFFBEEDF;
+        int warningText = night ? 0xFFFFC875 : 0xFFA85E0B;
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(24 * density);
+        root.setPadding(pad, Math.round(20 * density), pad, pad);
+
+        TextView title = new TextView(this);
+        title.setText(problems.size() + (problems.size() == 1 ? " problem in this event" : " problems in this event"));
+        title.setTextSize(24);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(onSurface);
+        root.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Tap one to go to its block.");
+        subtitle.setTextSize(15);
+        subtitle.setTextColor(onSurfaceVariant);
+        subtitle.setPadding(0, Math.round(4 * density), 0, Math.round(14 * density));
+        root.addView(subtitle);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+
+        for (EditorProblem problem : problems) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding(Math.round(14 * density), Math.round(14 * density), Math.round(12 * density), Math.round(14 * density));
+            GradientDrawable background = new GradientDrawable();
+            background.setColor(problem.warning ? warningBackground : errorBackground);
+            background.setCornerRadius(20 * density);
+            card.setBackground(background);
+            LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
+            cardParams.bottomMargin = Math.round(8 * density);
+            card.setLayoutParams(cardParams);
+
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(problem.warning ? R.drawable.ic_mtrl_link : R.drawable.ic_mtrl_error_outline);
+            icon.setColorFilter(problem.warning ? warningText : errorText);
+            card.addView(icon, new LinearLayout.LayoutParams(Math.round(28 * density), Math.round(28 * density)));
+
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0, -2, 1f);
+            textParams.setMarginStart(Math.round(14 * density));
+            TextView head = new TextView(this);
+            head.setText(problem.spec == null || problem.spec.isEmpty() ? "Block" : problem.spec);
+            head.setTextSize(17);
+            head.setTypeface(Typeface.DEFAULT_BOLD);
+            head.setTextColor(onSurface);
+            head.setSingleLine(true);
+            head.setEllipsize(TextUtils.TruncateAt.END);
+            texts.addView(head);
+            TextView reason = new TextView(this);
+            reason.setText(problem.reason);
+            reason.setTextSize(15);
+            reason.setTextColor(problem.warning ? warningText : errorText);
+            texts.addView(reason);
+            card.addView(texts, textParams);
+
+            ImageView chevron = new ImageView(this);
+            chevron.setImageResource(R.drawable.ic_mtrl_chevron_right_24);
+            chevron.setColorFilter(onSurfaceVariant);
+            card.addView(chevron, new LinearLayout.LayoutParams(Math.round(24 * density), Math.round(24 * density)));
+
+            card.setOnClickListener(v -> {
+                sheet.dismiss();
+                scrollEditorToView(problem.block);
+                problem.block.postDelayed(() -> highlightBlockPulse(problem.block), 300);
+            });
+            list.addView(card);
+        }
+        sheet.setContentView(root);
+        sheet.show();
+    }
+
+    private boolean requestedBlockHandled;
+
+    private void focusRequestedBlock() {
+        if (requestedBlockHandled) return;
+        String requested = getIntent().getStringExtra("highlight_block_id");
+        if (requested == null || requested.isEmpty()) return;
+        requestedBlockHandled = true;
+        try {
+            Rs block = o.a(Integer.parseInt(requested));
+            if (block == null) return;
+            scrollEditorToView(block);
+            viewLogicEditor.postDelayed(() -> {
+                if (!isFinishing()) highlightBlockPulse(block);
+            }, 350);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void highlightBlockPulse(Rs block) {
+        if (block == null) return;
+        final float restingAlpha = block.getBean() != null && block.getBean().disabled ? 0.45f : 1f;
+        ObjectAnimator previous = inputHighlightAnimations.remove(block);
+        if (previous != null) previous.cancel();
+        ObjectAnimator pulse = ObjectAnimator.ofFloat(block, View.ALPHA, restingAlpha, 0.2f, restingAlpha);
+        pulse.setDuration(420);
+        pulse.setRepeatCount(4);
+        pulse.setRepeatMode(ValueAnimator.RESTART);
+        pulse.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                inputHighlightAnimations.remove(block);
+                block.setAlpha(restingAlpha);
+            }
+            @Override public void onAnimationCancel(Animator animation) {
+                inputHighlightAnimations.remove(block);
+                block.setAlpha(restingAlpha);
+            }
+        });
+        inputHighlightAnimations.put(block, pulse);
+        pulse.start();
     }
 
     private void highlightEmptyInput(View target) {
@@ -2873,8 +3016,24 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         inputHighlightHadOriginalBackgrounds.clear();
     }
 
+    private void showMinimap() {
+        if (minimapCard == null || isFinishing()) return;
+        minimapCard.removeCallbacks(hideMinimapRunnable);
+        if (minimapCard.getVisibility() != View.VISIBLE) {
+            minimapCard.setAlpha(0f);
+            minimapCard.setVisibility(View.VISIBLE);
+            minimapView.post(minimapRefreshRunnable);
+        }
+        java.util.HashSet<View> problemViews = new java.util.HashSet<>();
+        for (EditorProblem problem : collectEditorProblems()) problemViews.add(problem.block);
+        minimapView.setProblemBlocks(problemViews);
+        minimapCard.animate().cancel();
+        minimapCard.animate().alpha(1f).setDuration(120).start();
+        minimapCard.postDelayed(hideMinimapRunnable, 2600);
+    }
+
     private void setEditorZoom(float requested) {
-        editorZoom = Math.max(0.4f, Math.min(2.0f, requested));
+        editorZoom = Math.max(0.4f, Math.min(1.0f, requested));
         o.setPivotX(0f);
         o.setPivotY(0f);
         o.setScaleX(editorZoom);
@@ -2882,6 +3041,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         if (zoomPercentText != null) zoomPercentText.setText(Math.round(editorZoom * 100f) + "%");
         viewLogicEditor.invalidate();
         updateBlockNotePositions();
+        showMinimap();
     }
 
     private ArrayList<BlockBean> cloneBlockBeans(ArrayList<BlockBean> blocks) {
@@ -2955,32 +3115,104 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         return value == null || value.trim().isEmpty();
     }
 
-    private int countEmptyInputs() {
-        if (o == null) return 0;
+    private static final class EditorProblem {
+        final Rs block;
+        final String reason;
+        final String spec;
+        final boolean warning;
+
+        EditorProblem(Rs block, String reason, String spec, boolean warning) {
+            this.block = block;
+            this.reason = reason;
+            this.spec = spec;
+            this.warning = warning;
+        }
+    }
+
+    private static String renderBlockSpec(BlockBean bean) {
+        if (bean == null || bean.spec == null) return "Block";
+        Matcher matcher = Pattern.compile("%[bdsmfi](?:\\.[A-Za-z0-9_]+)?").matcher(bean.spec);
+        StringBuffer out = new StringBuffer();
+        int index = 0;
+        while (matcher.find()) {
+            String token = matcher.group();
+            String value = bean.parameters != null && index < bean.parameters.size() ? bean.parameters.get(index) : null;
+            String shown;
+            if (value == null || value.trim().isEmpty() || value.startsWith("@")) {
+                shown = token.startsWith("%s") ? "\"\"" : "[ ]";
+            } else {
+                shown = token.startsWith("%s") ? "\"" + value + "\"" : value;
+            }
+            matcher.appendReplacement(out, Matcher.quoteReplacement(shown));
+            index++;
+        }
+        matcher.appendTail(out);
+        return out.toString().trim();
+    }
+
+    private static boolean isStatementType(String type) {
+        return " ".equals(type) || "c".equals(type) || "e".equals(type) || "f".equals(type);
+    }
+
+    private static boolean hasEmptySelector(BlockBean bean) {
+        if (bean == null || bean.spec == null) return false;
+        Matcher matcher = Pattern.compile("%[bdsmfi](?:\\.[A-Za-z0-9_]+)?").matcher(bean.spec);
+        int index = 0;
+        while (matcher.find()) {
+            if (matcher.group().startsWith("%m")) {
+                String value = bean.parameters != null && index < bean.parameters.size() ? bean.parameters.get(index) : null;
+                if (value == null || value.trim().isEmpty()) return true;
+            }
+            index++;
+        }
+        return false;
+    }
+
+    private ArrayList<EditorProblem> collectEditorProblems() {
+        ArrayList<EditorProblem> problems = new ArrayList<>();
+        if (o == null) return problems;
         ArrayList<BlockBean> blocks;
         try {
-            blocks = !editorChanged && editorBlocksReady
-                    ? loadedEventBlockBeans : collectCurrentBlockBeans();
+            blocks = getDiagnosticBlocks();
         } catch (RuntimeException error) {
-            Log.w("LogicEditorActivity", "Unable to collect blocks for input diagnostics", error);
-            return 0;
+            Log.w("LogicEditorActivity", "Unable to collect blocks for diagnostics", error);
+            return problems;
         }
-        if (blocks == null) return 0;
-        int count = 0;
+        if (blocks == null) return problems;
+        Rs root = o.getRoot();
+        HashSet<Rs> reportedHeads = new HashSet<>();
         for (BlockBean bean : blocks) {
-            if (bean == null || bean.id == null) continue;
+            if (bean == null || bean.id == null || bean.disabled) continue;
             try {
                 Rs block = o.a(Integer.parseInt(bean.id));
-                if (block == null || block.getBlockType() != 0 || block.V == null) continue;
-                for (int i = 0; i < block.V.size(); i++) {
-                    if (block.V.get(i) instanceof Ss && isEmptyParameter(bean, i)) count++;
+                if (block == null || block.getBlockType() != 0) continue;
+                Rs head = block;
+                int guard = 0;
+                while (head.E != null && guard++ < 1000) head = head.E;
+                if (head != root) {
+                    if (reportedHeads.add(head)) {
+                        BlockBean headBean = head.getBean();
+                        problems.add(new EditorProblem(head, "Not attached to the event, so it never runs. Drag them under the event, or delete them.", renderBlockSpec(headBean), true));
+                    }
+                    continue;
+                }
+                String opCode = bean.opCode == null ? "" : bean.opCode;
+                boolean reporter = !isStatementType(bean.type);
+                boolean sourceInput = "asdBoolean".equals(opCode) || "asdNumber".equals(opCode) || "asdString".equals(opCode);
+                if (sourceInput && isEmptyParameter(bean, 0)) {
+                    problems.add(new EditorProblem(block, "Add the source code: the app won't build with an empty expression.", renderBlockSpec(bean), false));
+                } else if (hasEmptySelector(bean)) {
+                    problems.add(new EditorProblem(block, "Choose a value: the app won't build with an empty choice.", renderBlockSpec(bean), false));
                 }
             } catch (RuntimeException invalidBlock) {
-                // One malformed/stale bean must not hide problems in the remaining blocks.
-                Log.w("LogicEditorActivity", "Skipping invalid block during input diagnostics: " + bean.id);
+                Log.w("LogicEditorActivity", "Skipping invalid block during diagnostics: " + bean.id);
             }
         }
-        return count;
+        return problems;
+    }
+
+    private int countEmptyInputs() {
+        return collectEditorProblems().size();
     }
 
     private void updateEditorStatus() {
@@ -2998,11 +3230,6 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
                 editorStatusChangesText.setTextColor(ThemeUtils.getColor(this, editorChanged
                         ? R.attr.colorPrimary : R.attr.colorOnSurfaceVariant));
             }
-            if (editorStatusCard instanceof MaterialCardView card) {
-                card.setCardBackgroundColor(ThemeUtils.getColor(this, R.attr.colorSurfaceContainer));
-                card.setStrokeColor(ThemeUtils.getColor(this, R.attr.colorOutlineVariant));
-                card.setStrokeWidth(SketchwareUtil.dpToPx(1));
-            }
             if (editorStatusCard != null) {
                 editorStatusCard.setVisibility(View.VISIBLE);
                 editorStatusCard.setContentDescription(blocks + (blocks == 1 ? " block. " : " blocks. ")
@@ -3016,7 +3243,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
                     editorStatusProblemChip.setVisibility(View.VISIBLE);
                     editorStatusProblemChip.setContentDescription(problems + " empty inputs. Tap to blink all problems in red.");
                     if (editorStatusProblemText != null) {
-                        editorStatusProblemText.setText(problems + (problems == 1 ? " problem" : " problems"));
+                        editorStatusProblemText.setText(String.valueOf(problems));
                         editorStatusProblemText.setTextColor(ThemeUtils.getColor(this, R.attr.colorError));
                     }
                     if (previousVisibility != View.VISIBLE) {
@@ -3043,23 +3270,10 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     }
 
     private void highlightAllEmptyInputs() {
-        ArrayList<BlockBean> blocks = getDiagnosticBlocks();
-        if (blocks == null || blocks.isEmpty()) return;
-        View firstInput = null;
-        for (BlockBean bean : blocks) {
-            if (bean == null || bean.id == null) continue;
-            final Rs block;
-            try { block = o.a(Integer.parseInt(bean.id)); } catch (RuntimeException ignored) { continue; }
-            if (block == null || block.getBlockType() != 0 || block.V == null) continue;
-            for (int i = 0; i < block.V.size(); i++) {
-                View input = block.V.get(i);
-                if (input instanceof Ss && isEmptyParameter(bean, i)) {
-                    if (firstInput == null) firstInput = input;
-                    highlightEmptyInput(input);
-                }
-            }
-        }
-        if (firstInput != null) scrollEditorToView(firstInput);
+        ArrayList<EditorProblem> problems = collectEditorProblems();
+        if (problems.isEmpty()) return;
+        for (EditorProblem problem : problems) highlightBlockPulse(problem.block);
+        scrollEditorToView(problems.get(0).block);
     }
 
     private View findBlockInputSlotAt(Rs block, float x, float y) {
@@ -3081,6 +3295,24 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
 
     private boolean isTouchOnBlockInput(Rs block, float x, float y) {
         return findBlockInputSlotAt(block, x, y) != null;
+    }
+
+    private Ss findBlockInputComponentAt(Rs block, float x, float y) {
+        View slot = findBlockInputSlotAt(block, x, y);
+        if (slot == null) return null;
+        int[] blockLocation = new int[2];
+        int[] slotLocation = new int[2];
+        block.getLocationOnScreen(blockLocation);
+        slot.getLocationOnScreen(slotLocation);
+        float localX = blockLocation[0] + x - slotLocation[0];
+        float localY = blockLocation[1] + y - slotLocation[1];
+        View target = findDeepestInputTarget(slot, localX, localY);
+        for (View candidate = target; candidate != null && candidate != block; ) {
+            if (candidate instanceof Ss input) return input;
+            ViewParent parent = candidate.getParent();
+            candidate = parent instanceof View ? (View) parent : null;
+        }
+        return slot instanceof Ss input ? input : null;
     }
 
     private View findDeepestInputTarget(View view, float x, float y) {
@@ -3133,26 +3365,40 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     }
 
     private void showBlockActionBar(Rs block) {
-        if (block == null || block.getBlockType() != 0) return;
+        showBlockActionBar(block, null);
+    }
+
+    private void showBlockActionBar(Rs block, Ss input) {
+        if (block == null) return;
         selectedBlock = block;
         if (blockActionPopup != null && blockActionPopup.isShowing()) blockActionPopup.dismiss();
         int dp = Math.max(1, Math.round(getResources().getDisplayMetrics().density));
         MaterialCardView card = new MaterialCardView(this);
-        card.setRadius(22f * dp);
-        card.setCardElevation(8f * dp);
-        card.setStrokeWidth(dp);
-        card.setStrokeColor(ThemeUtils.getColor(this, R.attr.colorOutlineVariant));
-        card.setCardBackgroundColor(ThemeUtils.getColor(this, R.attr.colorSurfaceContainer));
+        card.setRadius(0f);
+        card.setCardElevation(0f);
+        card.setStrokeWidth(0);
+        card.setCardBackgroundColor(Color.TRANSPARENT);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(4 * dp, 4 * dp, 4 * dp, 4 * dp);
-        card.addView(row);
+        row.setPadding(2 * dp, 2 * dp, 2 * dp, 2 * dp);
         addBlockAction(row, R.drawable.ic_mtrl_edit, "Edit", () -> showBlockDetails(block));
         addBlockAction(row, R.drawable.ic_mtrl_copy, "Duplicate", () -> duplicateBlock(block));
-        addBlockAction(row, R.drawable.ic_mtrl_toggle, "Turn off", () -> showTurnOffLimitation());
+        boolean isDisabled = block.getBean() != null && block.getBean().disabled;
+        addBlockAction(row, R.drawable.ic_mtrl_toggle, isDisabled ? "Turn on" : "Off (not run)", () -> toggleBlockDisabled(block));
         addBlockAction(row, R.drawable.ic_mtrl_delete, "Delete", () -> deleteBlockWithHistory(block));
         addBlockAction(row, R.drawable.ic_mtrl_more_vertical, "More", () -> showBlockMoreMenu(block, block));
-        blockActionPopup = new PopupWindow(card, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false);
+        if (input != null) {
+            addBlockAction(row, R.drawable.ic_mtrl_edit, "Edit input",
+                    () -> new ExtraMenuBean(this).defineMenuSelector(input));
+        }
+        HorizontalScrollView actionScroll = new HorizontalScrollView(this);
+        actionScroll.setHorizontalScrollBarEnabled(false);
+        actionScroll.setFillViewport(false);
+        actionScroll.addView(row, new HorizontalScrollView.LayoutParams(-2, -2));
+        card.addView(actionScroll, new ViewGroup.LayoutParams(-1, -2));
+        int availableWidth = Math.max(1, getResources().getDisplayMetrics().widthPixels - 16 * dp);
+        blockActionPopup = new PopupWindow(card, Math.min(availableWidth, (input == null ? 5 : 6) * 58 * dp + 4 * dp),
+                ViewGroup.LayoutParams.WRAP_CONTENT, false);
         blockActionPopup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         blockActionPopup.setFocusable(false);
         blockActionPopup.setTouchable(true);
@@ -3177,7 +3423,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
-        item.setPadding(8 * dp, 8 * dp, 8 * dp, 6 * dp);
+        item.setPadding(4 * dp, 6 * dp, 4 * dp, 5 * dp);
         item.setBackground(makeActionItemBackground(false, 14 * dp));
         item.setClickable(true);
         item.setFocusable(false);
@@ -3197,12 +3443,12 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
                 ? ThemeUtils.getColor(this, R.attr.colorError)
                 : ThemeUtils.getColor(this, R.attr.colorOnSurfaceVariant);
         icon.setColorFilter(actionColor);
-        item.addView(icon, new LinearLayout.LayoutParams(24 * dp, 24 * dp));
+        item.addView(icon, new LinearLayout.LayoutParams(22 * dp, 22 * dp));
         TextView text = new TextView(this);
         text.setText(label);
-        text.setTextSize(11);
-        text.setSingleLine(false);
-        text.setMaxLines(2);
+        text.setTextSize(10);
+        text.setSingleLine(true);
+        text.setMaxLines(1);
         text.setEllipsize(TextUtils.TruncateAt.END);
         text.setGravity(Gravity.CENTER);
         text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -3210,7 +3456,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(-2, -2);
         textParams.topMargin = 3 * dp;
         item.addView(text, textParams);
-        row.addView(item, new LinearLayout.LayoutParams(68 * dp, -2));
+        row.addView(item, new LinearLayout.LayoutParams(58 * dp, -2));
         item.setOnClickListener(v -> {
             if ("More".equals(label)) {
                 showBlockMoreMenu(selectedBlock, item);
@@ -3231,10 +3477,37 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         return background;
     }
 
+    private ArrayList<BlockBean> collectFollowingChain(Rs block) {
+        LinkedHashMap<String, BlockBean> chain = new LinkedHashMap<>();
+        try {
+            int nextId = block.getBean().nextBlock;
+            HashSet<Integer> visited = new HashSet<>();
+            while (nextId >= 0 && visited.add(nextId) && block.pa != null) {
+                Rs next = block.pa.findViewWithTag(nextId);
+                if (next == null) break;
+                ArrayList<Rs> members = next.getAllChildren();
+                if (members != null) {
+                    for (Rs member : members) {
+                        if (member == null || member.getBean() == null || member.getBean().id == null) continue;
+                        if (!chain.containsKey(member.getBean().id)) chain.put(member.getBean().id, member.getBean().clone());
+                    }
+                }
+                BlockBean nextBean = next.getBean();
+                nextId = nextBean == null ? -1 : nextBean.nextBlock;
+            }
+        } catch (RuntimeException ignored) {
+            return new ArrayList<>();
+        }
+        return new ArrayList<>(chain.values());
+    }
+
     private void deleteBlockWithHistory(Rs block) {
         if (block == null) return;
         ArrayList<BlockBean> removed = copyBlockTree(block);
         if (removed.isEmpty()) return;
+        BlockBean target = block.getBean();
+        int nextId = target == null ? -1 : target.nextBlock;
+        ArrayList<BlockBean> chain = nextId >= 0 ? collectFollowingChain(block) : new ArrayList<>();
         int[] blockLocation = new int[2];
         int[] paneLocation = new int[2];
         block.getLocationOnScreen(blockLocation);
@@ -3243,15 +3516,36 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         BlockBean parentBefore = parent == null ? null : parent.getBean().clone();
         b(block);
         BlockBean parentAfter = parent == null ? null : parent.getBean().clone();
+        if (!chain.isEmpty()) {
+            a(chain, blockLocation[0], blockLocation[1], true);
+            if (parent != null && parentAfter != null && target != null) {
+                int targetId = Integer.parseInt(target.id);
+                if (parentBefore.nextBlock == targetId) parentAfter.nextBlock = nextId;
+                else if (parentBefore.subStack1 == targetId) parentAfter.subStack1 = nextId;
+                else if (parentBefore.subStack2 == targetId) parentAfter.subStack2 = nextId;
+                a(parentAfter, true);
+            }
+            for (BlockBean bean : removed) {
+                if (bean != null && target != null && TextUtils.equals(bean.id, target.id)) bean.nextBlock = nextId;
+            }
+        }
         bC.d(scId).b(s(), removed, blockLocation[0] - paneLocation[0],
                 blockLocation[1] - paneLocation[1], parentBefore, parentAfter);
         C();
     }
 
-    private void showTurnOffLimitation() {
-        new MaterialAlertDialogBuilder(this).setTitle("Turn off block")
-                .setMessage("This project's BlockBean format does not store a disabled state. Fading a block would still generate and run its Java code, so no unsafe visual-only toggle was applied.")
-                .setPositiveButton(R.string.common_word_ok, null).show();
+    private void toggleBlockDisabled(Rs block) {
+        if (block == null || block.getBean() == null) return;
+        BlockBean bean = block.getBean();
+        String type = bean.type == null ? "" : bean.type;
+        if (!(" ".equals(type) || "c".equals(type) || "e".equals(type) || "f".equals(type))) {
+            SketchwareUtil.toast("Only action and control blocks can be turned off.");
+            return;
+        }
+        bean.disabled = !bean.disabled;
+        block.setAlpha(bean.disabled ? 0.45f : 1f);
+        SketchwareUtil.toast(bean.disabled ? "Off (not run): this block is skipped during code generation." : "Block turned on. Its original connections are restored.");
+        C();
     }
 
     private void showBlockDetails(Rs block) {
@@ -3295,15 +3589,21 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             LinearLayout inputContent = new LinearLayout(this);
             inputContent.setOrientation(LinearLayout.VERTICAL);
             inputContent.setPadding(0, SketchwareUtil.dpToPx(8), 0, SketchwareUtil.dpToPx(8));
-            inputContent.addView(detailsText(parameterType, 12, R.attr.colorOnSurfaceVariant, true));
+            TextView inputType = detailsText(parameterType, 12, R.attr.colorPrimary, true);
+            inputType.setPadding(SketchwareUtil.dpToPx(10), SketchwareUtil.dpToPx(5),
+                    SketchwareUtil.dpToPx(10), SketchwareUtil.dpToPx(5));
+            inputType.setBackground(makeRoundedBackground(
+                    ThemeUtils.getColor(this, R.attr.colorPrimaryContainer), SketchwareUtil.dpToPx(9)));
+            inputContent.addView(inputType);
 
             TextView currentValue = detailsText(value.trim().isEmpty() ? "Not set" : value, 15,
-                    value.trim().isEmpty() ? R.attr.colorError : R.attr.colorOnSurface, true);
+                    value.trim().isEmpty() ? R.attr.colorError : R.attr.colorOnPrimaryContainer, true);
             currentValue.setPadding(SketchwareUtil.dpToPx(12), SketchwareUtil.dpToPx(12),
                     SketchwareUtil.dpToPx(12), SketchwareUtil.dpToPx(12));
             currentValue.setMinHeight(SketchwareUtil.dpToPx(48));
             currentValue.setBackground(makeRoundedBackground(
-                    ThemeUtils.getColor(this, R.attr.colorSurfaceContainerHigh), SketchwareUtil.dpToPx(12)));
+                    ThemeUtils.getColor(this, value.trim().isEmpty()
+                            ? R.attr.colorErrorContainer : R.attr.colorPrimaryContainer), SketchwareUtil.dpToPx(12)));
             currentValue.setClickable(true);
             currentValue.setFocusable(true);
             currentValue.setOnClickListener(v -> {
@@ -3360,6 +3660,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             HorizontalScrollView codeScroll = new HorizontalScrollView(this);
             codeScroll.setFillViewport(false);
             TextView code = detailsText(javaCode, 13, R.attr.colorOnSurface, false);
+            code.setText(highlightJavaCode(javaCode));
             code.setTypeface(Typeface.MONOSPACE);
             code.setTextIsSelectable(true);
             code.setPadding(SketchwareUtil.dpToPx(14), SketchwareUtil.dpToPx(13),
@@ -3391,7 +3692,8 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         actions.setPadding(0, SketchwareUtil.dpToPx(4), 0, 0);
         addDetailAction(actions, "Duplicate", () -> { dialog.dismiss(); duplicateBlock(block); });
         addDetailAction(actions, "Copy", () -> copyBlockTreeToClipboard(block));
-        addDetailAction(actions, "Turn off", this::showTurnOffLimitation);
+        addDetailAction(actions, block.getBean() != null && block.getBean().disabled ? "Turn on" : "Off (not run)",
+                () -> { dialog.dismiss(); toggleBlockDisabled(block); });
         addDetailAction(actions, "Save as a collection", () -> { dialog.dismiss(); c(block); });
         addDetailAction(actions, hasBlockNote(block) ? "Edit note" : "Add a note",
                 () -> { dialog.dismiss(); showBlockNote(block); });
@@ -3401,15 +3703,40 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
 
         dialog.setContentView(sheet);
         dialog.setOnShowListener(ignored -> {
-            int maxHeight = Math.round(getResources().getDisplayMetrics().heightPixels * 0.88f);
             if (dialog.getWindow() != null) {
-                dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, maxHeight);
+                dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             }
             dialog.getBehavior().setFitToContents(true);
             dialog.getBehavior().setSkipCollapsed(true);
             dialog.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
         });
         dialog.show();
+    }
+
+    private SpannableString highlightJavaCode(String source) {
+        String code = source == null ? "" : source;
+        SpannableString styled = new SpannableString(code);
+        int keyword = ThemeUtils.getColor(this, R.attr.colorPrimary);
+        int stringColor = ThemeUtils.getColor(this, R.attr.colorTertiary);
+        int numberColor = ThemeUtils.getColor(this, R.attr.colorSecondary);
+        int commentColor = ThemeUtils.getColor(this, R.attr.colorOnSurfaceVariant);
+        int booleanColor = ThemeUtils.getColor(this, R.attr.colorError);
+        applyJavaSpan(styled, Pattern.compile("//[^\\n]*|/\\*[\\s\\S]*?\\*/"), commentColor, Typeface.ITALIC);
+        applyJavaSpan(styled, Pattern.compile("\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'"), stringColor, Typeface.NORMAL);
+        applyJavaSpan(styled, Pattern.compile("\\b(public|private|protected|static|final|void|new|return|if|else|for|while|switch|case|break|continue|try|catch|throw|throws|class|extends|implements|this|super|instanceof|import|package|true|false|null)\\b"), keyword, Typeface.BOLD);
+        applyJavaSpan(styled, Pattern.compile("\\b(true|false|null)\\b"), booleanColor, Typeface.BOLD);
+        applyJavaSpan(styled, Pattern.compile("\\b\\d+(?:\\.\\d+)?[fFdDlL]?\\b"), numberColor, Typeface.NORMAL);
+        return styled;
+    }
+
+    private void applyJavaSpan(SpannableString text, Pattern pattern, int color, int style) {
+        Matcher matcher = pattern.matcher(text);
+        while (matcher.find()) {
+            text.setSpan(new ForegroundColorSpan(color), matcher.start(), matcher.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (style != Typeface.NORMAL) {
+                text.setSpan(new StyleSpan(style), matcher.start(), matcher.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
     }
 
     private String getBlockInputActionLabel(Ss input) {
@@ -3513,6 +3840,17 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         LinearLayout.LayoutParams typeParams = new LinearLayout.LayoutParams(-1, -2);
         typeParams.topMargin = SketchwareUtil.dpToPx(3);
         labels.addView(type, typeParams);
+        if (bean.disabled) {
+            TextView offStatus = detailsText("OFF · NOT RUN", 10, R.attr.colorOnErrorContainer, true);
+            offStatus.setBackground(makeRoundedBackground(
+                    ThemeUtils.getColor(this, R.attr.colorErrorContainer), SketchwareUtil.dpToPx(8)));
+            int horizontalPadding = SketchwareUtil.dpToPx(8);
+            int verticalPadding = SketchwareUtil.dpToPx(4);
+            offStatus.setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding);
+            LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-2, -2);
+            statusParams.topMargin = SketchwareUtil.dpToPx(6);
+            labels.addView(offStatus, statusParams);
+        }
         row.addView(labels, labelsParams);
         return row;
     }
@@ -3760,6 +4098,9 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         title.setTextSize(13);
         title.setTextColor(ThemeUtils.getColor(this, R.attr.colorOnSurface));
         title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setSingleLine(true);
+        title.setMaxLines(1);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, -2, 1f);
         titleParams.leftMargin = 12 * dp;
         item.addView(title, titleParams);
@@ -4139,7 +4480,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         int blockId = 0;
         for (int i = 0; i < spec.size(); i++) {
             String specBit = spec.get(i);
-            if (specBit.charAt(0) == '%') {
+            if (specBit != null && !specBit.isEmpty() && specBit.charAt(0) == '%') {
                 Rs block = BlockUtil.getVariableBlock(getContext(), blockId + 1, specBit, "getArg");
                 if (block != null) {
                     block.setBlockType(1);
@@ -4289,9 +4630,6 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     @Override
     public boolean onTouch(View v, MotionEvent event) {
         int actionMasked = event.getActionMasked();
-        if (event.getPointerId(event.getActionIndex()) > 0) {
-            return true;
-        }
         if (actionMasked == MotionEvent.ACTION_DOWN) {
             isDragged = false;
             handler.removeCallbacks(longPressed);
@@ -4301,21 +4639,45 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             t = locationOnScreen[1];
             posInitX = event.getRawX();
             posInitY = event.getRawY();
+            this.v[0] = Math.round(posInitX);
+            this.v[1] = Math.round(posInitY);
             boolean inputGesture = v instanceof Rs rs && rs.getBlockType() == 0
                     && isTouchOnBlockInput(rs, event.getX(), event.getY());
-            currentTouchedView = inputGesture ? null : v;
-            if (!inputGesture) {
-                handler.postDelayed(longPressed, ViewConfiguration.getLongPressTimeout() / 2);
-            }
+            currentTouchedView = v;
+            currentTouchedInput = inputGesture;
+            currentTouchedInputView = inputGesture && v instanceof Rs rs
+                    ? findBlockInputComponentAt(rs, event.getX(), event.getY()) : null;
+            if (v instanceof Rs && !inputGesture) setBlockTouchInterception(v, true);
+            longPressActionShown = false;
+            handler.postDelayed(longPressed, ViewConfiguration.getLongPressTimeout());
             return true;
         }
         if (actionMasked == MotionEvent.ACTION_MOVE) {
             if (!isDragged) {
-                if (Math.abs(posInitX - s - event.getX()) >= minDist || Math.abs(posInitY - t - event.getY()) >= minDist) {
+                boolean movedPastSlop = Math.abs(event.getRawX() - posInitX) >= minDist
+                        || Math.abs(event.getRawY() - posInitY) >= minDist;
+                if (longPressActionShown) {
+                    if (!movedPastSlop) return true;
+                    if (blockActionPopup != null && blockActionPopup.isShowing()) blockActionPopup.dismiss();
+                    longPressActionShown = false;
+                    if (currentTouchedView instanceof Rs && !currentTouchedInput) {
+                        beginBlockDrag();
+                    } else {
+                        currentTouchedView = null;
+                        currentTouchedInput = false;
+                        currentTouchedInputView = null;
+                        return true;
+                    }
+                } else if (movedPastSlop) {
+                    setBlockTouchInterception(currentTouchedView, false);
                     currentTouchedView = null;
+                    currentTouchedInput = false;
+                    currentTouchedInputView = null;
                     handler.removeCallbacks(longPressed);
+                    return false;
+                } else {
+                    return true;
                 }
-                return false;
             }
             handler.removeCallbacks(longPressed);
             float rawX = event.getRawX();
@@ -4361,8 +4723,15 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             }
             return true;
         } else if (actionMasked == MotionEvent.ACTION_UP) {
+            setBlockTouchInterception(currentTouchedView, false);
             currentTouchedView = null;
             handler.removeCallbacks(longPressed);
+            if (longPressActionShown) {
+                longPressActionShown = false;
+                currentTouchedInput = false;
+                currentTouchedInputView = null;
+                return true;
+            }
             if (!isDragged) {
                 if (v instanceof Rs rs && rs.getBlockType() == 0) {
                     if (isTouchOnBlockInput(rs, event.getX(), event.getY())) {
@@ -4620,11 +4989,27 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             isDragged = false;
             return true;
         } else if (actionMasked == MotionEvent.ACTION_CANCEL) {
+            setBlockTouchInterception(currentTouchedView, false);
             handler.removeCallbacks(longPressed);
+            currentTouchedView = null;
+            currentTouchedInput = false;
+            currentTouchedInputView = null;
+            longPressActionShown = false;
+            if (isDragged) {
+                m.setDragEnabled(true);
+                viewLogicEditor.setScrollEnabled(true);
+                O.setDragEnabled(true);
+                dummy.setDummyVisibility(View.GONE);
+                dummy.setAllow(false);
+                h(false);
+            }
             isDragged = false;
             return false;
         } else if (actionMasked == MotionEvent.ACTION_SCROLL) {
             handler.removeCallbacks(longPressed);
+            currentTouchedView = null;
+            currentTouchedInput = false;
+            currentTouchedInputView = null;
             isDragged = false;
             return false;
         } else {
@@ -4640,49 +5025,61 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     }
 
     private void r() {
-        if (currentTouchedView != null) {
-            m.setDragEnabled(false);
-            viewLogicEditor.setScrollEnabled(false);
-            O.setDragEnabled(false);
-            if (ia) {
-                g(false);
-            }
+        if (!(currentTouchedView instanceof Rs) || currentTouchedInput || isDragged) return;
+        handler.removeCallbacks(longPressed);
+        longPressActionShown = false;
+        if (blockActionPopup != null && blockActionPopup.isShowing()) blockActionPopup.dismiss();
+        setBlockTouchInterception(currentTouchedView, true);
+        beginBlockDrag();
+    }
 
-            if (G) {
-                vibrator.vibrate(100L);
-            }
+    private void setBlockTouchInterception(View block, boolean disallow) {
+        if (block == null) return;
+        ViewParent parent = block.getParent();
+        while (parent != null) {
+            parent.requestDisallowInterceptTouchEvent(disallow);
+            if (parent instanceof View parentView) parent = parentView.getParent();
+            else break;
+        }
+    }
 
-            isDragged = true;
-            if (((Rs) currentTouchedView).getBlockType() == 0) {
-                a((Rs) currentTouchedView);
-                f(true);
-                h(true);
-                dummy.a((Rs) currentTouchedView);
-                o.a((Rs) currentTouchedView, 8);
-                o.c((Rs) currentTouchedView);
-                PluginManager.publishEvent(new NeoEvent.BlockDisconnected(scId, ((Rs) currentTouchedView).getBean().id));
-                o.a((Rs) currentTouchedView);
-            } else if (((Rs) currentTouchedView).getBlockType() == 2) {
-                f(false);
-                h(true);
-                dummy.a((Rs) currentTouchedView);
-                o.a((Rs) currentTouchedView, ((Us) currentTouchedView).getData());
-            } else {
-                dummy.a((Rs) currentTouchedView);
-                o.a((Rs) currentTouchedView);
-            }
+    private void beginBlockDrag() {
+        if (!(currentTouchedView instanceof Rs block)) return;
+        m.setDragEnabled(false);
+        viewLogicEditor.setScrollEnabled(false);
+        O.setDragEnabled(false);
+        if (ia) g(false);
+        if (G) vibrator.vibrate(100L);
+        isDragged = true;
+        if (block.getBlockType() == 0) {
+            a(block);
+            f(true);
+            h(true);
+            dummy.a(block);
+            o.a(block, 8);
+            o.c(block);
+            PluginManager.publishEvent(new NeoEvent.BlockDisconnected(scId, block.getBean().id));
+            o.a(block);
+        } else if (block.getBlockType() == 2) {
+            f(false);
+            h(true);
+            dummy.a(block);
+            o.a(block, ((Us) block).getData());
+        } else {
+            dummy.a(block);
+            o.a(block);
+        }
 
-            float a = posInitX - s;
-            float b = posInitY - t;
-            dummy.a(currentTouchedView, a, b, a, b, S, T);
-            dummy.a(v);
-            if (viewLogicEditor.hitTest(v[0], v[1])) {
-                dummy.setAllow(true);
-                o.c((Rs) currentTouchedView, v[0], v[1]);
-            } else {
-                dummy.setAllow(false);
-                o.d();
-            }
+        float x = posInitX - s;
+        float y = posInitY - t;
+        dummy.a(currentTouchedView, x, y, x, y, S, T);
+        dummy.a(this.v);
+        if (viewLogicEditor.hitTest(this.v[0], this.v[1])) {
+            dummy.setAllow(true);
+            o.c(block, this.v[0], this.v[1]);
+        } else {
+            dummy.setAllow(false);
+            o.d();
         }
     }
 
@@ -4793,6 +5190,18 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     }
 
 
+    private void showBlockToolsDialog() {
+        CharSequence[] options = {"Java code to blocks", "Generate blocks with AI"};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Block tools")
+                .setItems(options, (dialog, which) -> {
+                    if (which == 0) showCodeToBlocksDialog();
+                    else showGenerateWithAiDialog();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void showGenerateWithAiDialog() {
         int dp24 = (int) (24 * getResources().getDisplayMetrics().density);
         int dp16 = (int) (16 * getResources().getDisplayMetrics().density);
@@ -4869,7 +5278,8 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             @Override
             public void onSuccess(String generatedCode) {
                 loadingDialog.dismiss();
-                runConversion(generatedCode, () -> BlocksConverter.convert(generatedCode));
+                String convertibleCode = AiLogicInstaller.normalizeViewReferences(generatedCode, isViewBindingEnabled, null);
+                runConversion(convertibleCode, () -> BlocksConverter.convert(convertibleCode));
             }
 
             @Override

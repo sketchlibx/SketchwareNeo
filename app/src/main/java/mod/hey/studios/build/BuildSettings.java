@@ -17,6 +17,13 @@ public class BuildSettings extends ProjectSettings implements Serializable {
     public static final String SETTING_OFFLINE_CACHE = "offline_dependency_cache";
     public static final String SETTING_PARALLEL_THREADS = "parallel_threads";
     public static final String SETTING_SKIP_SUB_DEPENDENCIES = "skip_sub_dependencies";
+    public static final String SETTING_BUILD_MODE = "build_mode";
+    public static final String SETTING_DEBUG_KEYSTORE_ID = "debug_keystore_id";
+    public static final String SETTING_RELEASE_KEYSTORE_ID = "release_keystore_id";
+
+    public static final String BUILD_MODE_DEBUG = "debug";
+    public static final String BUILD_MODE_RELEASE = "release";
+    public static final String DEFAULT_DEBUG_KEYSTORE_ID = "default";
     public static final int DEFAULT_PARALLEL_THREADS = 4;
 
     public static final String SETTING_DEXER_D8 = "D8";
@@ -53,6 +60,23 @@ public class BuildSettings extends ProjectSettings implements Serializable {
 
     public boolean isOfflineCacheEnabled() {
         return getValue(SETTING_OFFLINE_CACHE, SETTING_GENERIC_VALUE_TRUE).equals(SETTING_GENERIC_VALUE_TRUE);
+    }
+
+    public String getBuildMode() {
+        String mode = getValue(SETTING_BUILD_MODE, BUILD_MODE_DEBUG);
+        return BUILD_MODE_RELEASE.equals(mode) ? BUILD_MODE_RELEASE : BUILD_MODE_DEBUG;
+    }
+
+    public boolean isReleaseBuildMode() {
+        return BUILD_MODE_RELEASE.equals(getBuildMode());
+    }
+
+    public String getSelectedKeystoreId() {
+        if (isReleaseBuildMode()) {
+            return getValue(SETTING_RELEASE_KEYSTORE_ID, "");
+        }
+        String selected = getValue(SETTING_DEBUG_KEYSTORE_ID, DEFAULT_DEBUG_KEYSTORE_ID);
+        return selected == null || selected.isEmpty() ? DEFAULT_DEBUG_KEYSTORE_ID : selected;
     }
 
     @Override

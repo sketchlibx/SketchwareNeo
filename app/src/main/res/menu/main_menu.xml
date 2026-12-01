@@ -1,14 +1,18 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item
         android:id="@+id/item_projects"
-        android:icon="@drawable/ic_mtrl_list"
+        android:icon="@drawable/nav_projects_state"
         android:title="Projects" />
     <item
         android:id="@+id/item_sketchub"
-        android:icon="@drawable/sketchub_letter_logo"
+        android:icon="@drawable/nav_store_state"
         android:title="Store" />
     <item
         android:id="@+id/item_templates"
-        android:icon="@drawable/ic_mtrl_dashboard"
+        android:icon="@drawable/nav_templates_state"
         android:title="Templates" />
+    <item
+        android:id="@+id/item_ai"
+        android:icon="@drawable/nav_ai_state"
+        android:title="AI" />
 </menu>

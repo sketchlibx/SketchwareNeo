@@ -21,11 +21,13 @@ public final class TemplateCatalogItem {
     public final String category;
     public final String description;
     public final String previewImageUrl;
+    public final String iconUrl;
     public final String downloadUrl;
     public final String sha256;
     public final String updatedAt;
     public final String minHostVersion;
     public final String documentationUrl;
+    public final String changelogUrl;
     public final String sourceCodeUrl;
     public final boolean featured;
     public final int screenCount;
@@ -35,9 +37,9 @@ public final class TemplateCatalogItem {
     public final List<String> screenshots;
 
     private TemplateCatalogItem(String id, String title, String developer, String version,
-                                String category, String description, String previewImageUrl,
+                                String category, String description, String previewImageUrl, String iconUrl,
                                 String downloadUrl, String sha256, String updatedAt,
-                                String minHostVersion, String documentationUrl, String sourceCodeUrl,
+                                String minHostVersion, String documentationUrl, String changelogUrl, String sourceCodeUrl,
                                 boolean featured, int screenCount, long downloads,
                                 List<String> tags, List<String> features, List<String> screenshots) {
         this.id = id;
@@ -47,11 +49,13 @@ public final class TemplateCatalogItem {
         this.category = category;
         this.description = description;
         this.previewImageUrl = previewImageUrl;
+        this.iconUrl = iconUrl;
         this.downloadUrl = downloadUrl;
         this.sha256 = sha256;
         this.updatedAt = updatedAt;
         this.minHostVersion = minHostVersion;
         this.documentationUrl = documentationUrl;
+        this.changelogUrl = changelogUrl;
         this.sourceCodeUrl = sourceCodeUrl;
         this.featured = featured;
         this.screenCount = screenCount;
@@ -71,9 +75,13 @@ public final class TemplateCatalogItem {
         requireHttps(downloadUrl, "downloadUrl");
         String preview = optional(object, "previewImageUrl", 2048);
         if (!preview.isEmpty()) requireHttps(preview, "previewImageUrl");
+        String icon = optional(object, "iconUrl", 2048);
+        if (!icon.isEmpty()) requireHttps(icon, "iconUrl");
         String documentationUrl = optional(object, "documentationUrl", 2048);
+        String changelogUrl = optional(object, "changelogUrl", 2048);
         String sourceCodeUrl = optional(object, "sourceCodeUrl", 2048);
         if (!documentationUrl.isEmpty()) requireHttps(documentationUrl, "documentationUrl");
+        if (!changelogUrl.isEmpty()) requireHttps(changelogUrl, "changelogUrl");
         if (!sourceCodeUrl.isEmpty()) requireHttps(sourceCodeUrl, "sourceCodeUrl");
         List<String> screenshots = stringArray(object.optJSONArray("screenshots"), 12);
         for (String screenshot : screenshots) requireHttps(screenshot, "screenshots");
@@ -81,8 +89,8 @@ public final class TemplateCatalogItem {
         if (!updatedAt.isEmpty() && parseDateMillis(updatedAt) < 0) throw new IllegalArgumentException("Template updatedAt must be an ISO-8601 date or timestamp.");
         String minHostVersion = optional(object, "minHostVersion", 80);
         String version = optional(object, "version", 80);
-        if (!minHostVersion.isEmpty() && !validVersion(minHostVersion)) throw new IllegalArgumentException("Invalid template minHostVersion.");
-        if (!version.isEmpty() && !validVersion(version)) throw new IllegalArgumentException("Invalid template version.");
+        if (!minHostVersion.isEmpty() && !validVersion(minHostVersion)) minHostVersion = "";
+        if (!version.isEmpty() && !validVersion(version)) version = version.replaceAll("[^A-Za-z0-9.+_ -]", "").trim();
         int screens = optionalInt(object, "screenCount", -1, 0, 50);
         long downloads = optionalLong(object, "downloads", -1, 0, Long.MAX_VALUE);
         Object featuredRaw = object.opt("featured");
@@ -91,8 +99,8 @@ public final class TemplateCatalogItem {
         }
         return new TemplateCatalogItem(id, title, optional(object, "developer", 160), version,
                 defaultText(optional(object, "category", 80), "Other"), optional(object, "description", 12000),
-                preview, downloadUrl, sha256, updatedAt, minHostVersion,
-                documentationUrl, sourceCodeUrl, Boolean.TRUE.equals(featuredRaw), screens, downloads,
+                preview, icon, downloadUrl, sha256, updatedAt, minHostVersion,
+                documentationUrl, changelogUrl, sourceCodeUrl, Boolean.TRUE.equals(featuredRaw), screens, downloads,
                 stringArray(object.optJSONArray("tags"), 40), stringArray(object.optJSONArray("features"), 100), screenshots);
     }
 
@@ -105,11 +113,13 @@ public final class TemplateCatalogItem {
         object.put("category", category);
         object.put("description", description);
         object.put("previewImageUrl", previewImageUrl);
+        object.put("iconUrl", iconUrl);
         object.put("downloadUrl", downloadUrl);
         object.put("sha256", sha256);
         object.put("updatedAt", updatedAt);
         object.put("minHostVersion", minHostVersion);
         object.put("documentationUrl", documentationUrl);
+        object.put("changelogUrl", changelogUrl);
         object.put("sourceCodeUrl", sourceCodeUrl);
         object.put("featured", featured);
         if (screenCount >= 0) object.put("screenCount", screenCount);

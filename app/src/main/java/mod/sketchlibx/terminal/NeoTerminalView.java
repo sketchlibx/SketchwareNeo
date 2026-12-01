@@ -3,6 +3,8 @@ package mod.sketchlibx.terminal;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -10,6 +12,7 @@ import android.graphics.drawable.RippleDrawable;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.ScaleGestureDetector;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -25,8 +28,6 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.PopupMenu;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.termux.terminal.TerminalSession;
@@ -39,16 +40,23 @@ import java.util.function.Consumer;
 
 import pro.sketchware.R;
 import pro.sketchware.utility.SketchwareUtil;
+import pro.sketchware.utility.ThemeUtils;
 
 public class NeoTerminalView extends LinearLayout {
 
-    private static final int COLOR_BG = Color.parseColor("#121212");
-    private static final int COLOR_SURFACE = Color.parseColor("#1E1E1E");
-    private static final int COLOR_SURFACE_HIGH = Color.parseColor("#292929");
-    private static final int COLOR_TEXT = Color.parseColor("#E6EAF0");
-    private static final int COLOR_ACCENT = Color.parseColor("#4285F4");
-    private static final int COLOR_MUTED = Color.parseColor("#9AA4B2");
-    private static final int COLOR_OUTLINE = Color.parseColor("#394150");
+    private static final String TERMINAL_PREFERENCES = "neo_terminal_preferences";
+    private static final String TERMINAL_TEXT_SIZE = "terminal_text_size_sp";
+
+    private final int colorBg;
+    private final int colorSurface;
+    private final int colorSurfaceHigh;
+    private final int colorText;
+    private final int colorAccent;
+    private final int colorOnAccent;
+    private final int colorMuted;
+    private final int colorOutline;
+    private float terminalTextSizeSp;
+    private ScaleGestureDetector zoomGestureDetector;
 
     private final TerminalView terminalView;
     private final NeoTerminalSessionClient sessionClient;
@@ -69,9 +77,19 @@ public class NeoTerminalView extends LinearLayout {
     public NeoTerminalView(Context context, String scId, boolean showSessionStrip) {
         super(context);
         this.scId = scId;
+        colorBg = Color.BLACK;
+        colorSurface = ThemeUtils.getColor(context, R.attr.colorSurfaceContainer);
+        colorSurfaceHigh = ThemeUtils.getColor(context, R.attr.colorSurfaceContainerHigh);
+        colorText = Color.rgb(232, 232, 232);
+        colorAccent = ThemeUtils.getColor(context, R.attr.colorPrimary);
+        colorOnAccent = ThemeUtils.getColor(context, R.attr.colorOnPrimary);
+        colorMuted = Color.rgb(168, 168, 168);
+        colorOutline = Color.rgb(88, 88, 88);
+        SharedPreferences terminalPreferences = context.getSharedPreferences(TERMINAL_PREFERENCES, Context.MODE_PRIVATE);
+        terminalTextSizeSp = Math.max(8f, Math.min(28f, terminalPreferences.getFloat(TERMINAL_TEXT_SIZE, 12f)));
 
         setOrientation(VERTICAL);
-        setBackgroundColor(COLOR_BG);
+        setBackgroundColor(colorBg);
         setClipChildren(false);
         setClipToPadding(false);
 
@@ -83,12 +101,27 @@ public class NeoTerminalView extends LinearLayout {
         terminalView = new TerminalView(context, null);
         terminalView.setLayoutParams(new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        terminalView.setTextSize(spToPx(context, 12));
+        terminalView.setTextSize(spToPx(context, terminalTextSizeSp));
         terminalView.setTypeface(Typeface.MONOSPACE);
-        terminalView.setBackgroundColor(COLOR_BG);
+        terminalView.setBackgroundColor(colorBg);
         terminalView.setFocusable(true);
         terminalView.setFocusableInTouchMode(true);
         terminalView.setPadding(0, 0, 0, 0);
+        zoomGestureDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override
+            public boolean onScale(ScaleGestureDetector detector) {
+                terminalTextSizeSp = Math.max(8f, Math.min(28f, terminalTextSizeSp * detector.getScaleFactor()));
+                terminalView.setTextSize(spToPx(getContext(), terminalTextSizeSp));
+                terminalView.requestLayout();
+                terminalView.onScreenUpdated();
+                terminalPreferences.edit().putFloat(TERMINAL_TEXT_SIZE, terminalTextSizeSp).apply();
+                return true;
+            }
+        });
+        terminalView.setOnTouchListener((view, event) -> {
+            zoomGestureDetector.onTouchEvent(event);
+            return zoomGestureDetector.isInProgress() || event.getPointerCount() > 1;
+        });
 
         sessionClient = new NeoTerminalSessionClient(terminalView, this);
         terminalView.setTerminalViewClient(sessionClient);
@@ -97,7 +130,6 @@ public class NeoTerminalView extends LinearLayout {
         addView(buildCommandInputRow(context));
         addView(buildExtraKeysRow(context));
 
-        applyImeAwarePadding();
     }
 
     @Override
@@ -141,7 +173,7 @@ public class NeoTerminalView extends LinearLayout {
         LinearLayout bar = new LinearLayout(context);
         bar.setOrientation(HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(COLOR_SURFACE);
+        bar.setBackgroundColor(colorSurface);
         bar.setPadding(dp(4), 0, dp(4), 0);
         bar.setLayoutParams(new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
 
@@ -171,15 +203,15 @@ public class NeoTerminalView extends LinearLayout {
         LinearLayout bar = new LinearLayout(context);
         bar.setOrientation(HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(COLOR_BG);
+        bar.setBackgroundColor(colorBg);
         bar.setPadding(dp(10), dp(2), dp(6), dp(2));
         bar.setLayoutParams(new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
 
         TextView title = new TextView(context);
-        title.setText("TERMINAL OUTPUT");
-        title.setTextColor(COLOR_MUTED);
-        title.setTextSize(10f);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setText("~/" + scId + "  ·  terminal");
+        title.setTextColor(colorMuted);
+        title.setTextSize(11f);
+        title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         title.setLetterSpacing(0.04f);
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
@@ -204,14 +236,14 @@ public class NeoTerminalView extends LinearLayout {
         pill.setOrientation(HORIZONTAL);
         pill.setGravity(Gravity.CENTER_VERTICAL);
         pill.setPadding(dp(10), 0, dp(4), 0);
-        pill.setBackground(pillBackground(selected ? COLOR_ACCENT : COLOR_SURFACE_HIGH));
+        pill.setBackground(pillBackground(selected ? colorAccent : colorSurfaceHigh));
         LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
         pillParams.rightMargin = dp(5);
         pill.setLayoutParams(pillParams);
 
         TextView label = new TextView(context);
         label.setText(entry.label + (entry.session.isRunning() ? "" : " · exited"));
-        label.setTextColor(selected ? Color.WHITE : COLOR_TEXT);
+        label.setTextColor(selected ? colorOnAccent : colorText);
         label.setTypeface(Typeface.MONOSPACE, selected ? Typeface.BOLD : Typeface.NORMAL);
         label.setTextSize(12f);
         label.setGravity(Gravity.CENTER_VERTICAL);
@@ -233,7 +265,7 @@ public class NeoTerminalView extends LinearLayout {
     private ImageButton buildSmallTabCloseButton(Context context, boolean selected) {
         ImageButton button = new ImageButton(context);
         button.setImageResource(R.drawable.ic_mtrl_close);
-        button.setColorFilter(selected ? Color.WHITE : COLOR_MUTED);
+        button.setColorFilter(selected ? colorOnAccent : colorMuted);
         button.setScaleType(ImageButton.ScaleType.CENTER_INSIDE);
         button.setPadding(dp(4), dp(4), dp(4), dp(4));
         button.setBackground(circleRipple());
@@ -245,7 +277,7 @@ public class NeoTerminalView extends LinearLayout {
     private ImageButton buildIconButton(Context context, int drawableRes, String contentDescription, OnClickListener onClick) {
         ImageButton button = new ImageButton(context);
         button.setImageResource(drawableRes);
-        button.setColorFilter(COLOR_MUTED);
+        button.setColorFilter(colorMuted);
         button.setScaleType(ImageButton.ScaleType.CENTER_INSIDE);
         button.setPadding(dp(9), dp(9), dp(9), dp(9));
         button.setContentDescription(contentDescription);
@@ -258,8 +290,9 @@ public class NeoTerminalView extends LinearLayout {
     private RippleDrawable circleRipple() {
         GradientDrawable mask = new GradientDrawable();
         mask.setShape(GradientDrawable.OVAL);
-        mask.setColor(Color.WHITE);
-        return new RippleDrawable(android.content.res.ColorStateList.valueOf(Color.parseColor("#33FFFFFF")), null, mask);
+        mask.setColor(colorOnAccent);
+        int rippleColor = Color.argb(0x33, Color.red(colorText), Color.green(colorText), Color.blue(colorText));
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor), null, mask);
     }
 
     private void showSessionMenu(View anchor) {
@@ -411,13 +444,13 @@ public class NeoTerminalView extends LinearLayout {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackgroundColor(COLOR_SURFACE);
+        row.setBackgroundColor(colorSurface);
         row.setPadding(dp(10), dp(8), dp(10), dp(8));
         row.setLayoutParams(new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58)));
 
         TextView prompt = new TextView(context);
         prompt.setText("$");
-        prompt.setTextColor(COLOR_MUTED);
+        prompt.setTextColor(colorMuted);
         prompt.setTextSize(18f);
         prompt.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         prompt.setGravity(Gravity.CENTER);
@@ -428,8 +461,8 @@ public class NeoTerminalView extends LinearLayout {
         commandInput.setSingleLine(true);
         commandInput.setTextSize(14f);
         commandInput.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
-        commandInput.setTextColor(COLOR_TEXT);
-        commandInput.setHintTextColor(COLOR_MUTED);
+        commandInput.setTextColor(colorText);
+        commandInput.setHintTextColor(colorMuted);
         commandInput.setHint("Type command...");
         commandInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         commandInput.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
@@ -449,13 +482,13 @@ public class NeoTerminalView extends LinearLayout {
 
         TextView run = new TextView(context);
         run.setText("▶ Run");
-        run.setTextColor(Color.WHITE);
+        run.setTextColor(colorOnAccent);
         run.setTextSize(14f);
         run.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         run.setGravity(Gravity.CENTER);
         run.setPadding(dp(14), 0, dp(14), 0);
         run.setContentDescription("Run command in terminal");
-        run.setBackground(pillBackground(COLOR_ACCENT));
+        run.setBackground(pillBackground(colorAccent));
         LinearLayout.LayoutParams runParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
         runParams.leftMargin = dp(8);
         run.setLayoutParams(runParams);
@@ -468,9 +501,9 @@ public class NeoTerminalView extends LinearLayout {
 
     private GradientDrawable outlinedBackground() {
         GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(COLOR_BG);
+        drawable.setColor(colorBg);
         drawable.setCornerRadius(dp(12));
-        drawable.setStroke(dp(1), COLOR_OUTLINE);
+        drawable.setStroke(dp(1), colorOutline);
         return drawable;
     }
 
@@ -536,7 +569,7 @@ public class NeoTerminalView extends LinearLayout {
         queryInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
 
         TextView results = new TextView(context);
-        results.setTextColor(COLOR_TEXT);
+        results.setTextColor(colorText);
         results.setTextSize(12f);
         results.setTypeface(Typeface.MONOSPACE);
         results.setText("Enter a term, then tap Find.");
@@ -602,7 +635,7 @@ public class NeoTerminalView extends LinearLayout {
     private View buildExtraKeysRow(Context context) {
         HorizontalScrollView scroller = new HorizontalScrollView(context);
         scroller.setLayoutParams(new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
-        scroller.setBackgroundColor(COLOR_SURFACE);
+        scroller.setBackgroundColor(colorSurface);
         scroller.setHorizontalScrollBarEnabled(false);
         scroller.setClipToPadding(false);
 
@@ -644,8 +677,8 @@ public class NeoTerminalView extends LinearLayout {
     private void toggleModifier(TextView keyView, Consumer<Boolean> setter) {
         boolean now = !keyView.isSelected();
         keyView.setSelected(now);
-        keyView.setBackground(pillBackground(now ? COLOR_ACCENT : COLOR_SURFACE_HIGH));
-        keyView.setTextColor(now ? Color.WHITE : COLOR_TEXT);
+        keyView.setBackground(pillBackground(now ? colorAccent : colorSurfaceHigh));
+        keyView.setTextColor(now ? colorOnAccent : colorText);
         setter.accept(now);
     }
 
@@ -653,7 +686,7 @@ public class NeoTerminalView extends LinearLayout {
         Context context = row.getContext();
         TextView key = new TextView(context);
         key.setText(label);
-        key.setTextColor(COLOR_TEXT);
+        key.setTextColor(colorText);
         key.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         key.setTextSize(12f);
         key.setGravity(Gravity.CENTER);
@@ -662,7 +695,7 @@ public class NeoTerminalView extends LinearLayout {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
         params.rightMargin = dp(6);
         key.setLayoutParams(params);
-        key.setBackground(pillBackground(COLOR_SURFACE_HIGH));
+        key.setBackground(pillBackground(colorSurfaceHigh));
         key.setClickable(true);
         key.setFocusable(true);
         if (onClick != null) key.setOnClickListener(v -> onClick.run());
@@ -675,16 +708,6 @@ public class NeoTerminalView extends LinearLayout {
         drawable.setColor(fillColor);
         drawable.setCornerRadius(dp(10));
         return drawable;
-    }
-
-    private void applyImeAwarePadding() {
-        ViewCompat.setOnApplyWindowInsetsListener(this, (v, insets) -> {
-            int imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
-            int navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
-            int pad = Math.max(0, imeBottom - navBottom);
-            v.setPadding(0, 0, 0, pad);
-            return insets;
-        });
     }
 
     private void sendShellCommand(String command) {
@@ -706,13 +729,13 @@ public class NeoTerminalView extends LinearLayout {
     private void resetModifiers() {
         if (ctrlKeyView != null && ctrlKeyView.isSelected()) {
             ctrlKeyView.setSelected(false);
-            ctrlKeyView.setTextColor(COLOR_TEXT);
-            ctrlKeyView.setBackground(pillBackground(COLOR_SURFACE_HIGH));
+            ctrlKeyView.setTextColor(colorText);
+            ctrlKeyView.setBackground(pillBackground(colorSurfaceHigh));
         }
         if (altKeyView != null && altKeyView.isSelected()) {
             altKeyView.setSelected(false);
-            altKeyView.setTextColor(COLOR_TEXT);
-            altKeyView.setBackground(pillBackground(COLOR_SURFACE_HIGH));
+            altKeyView.setTextColor(colorText);
+            altKeyView.setBackground(pillBackground(colorSurfaceHigh));
         }
         sessionClient.setCtrlDown(false);
         sessionClient.setAltDown(false);

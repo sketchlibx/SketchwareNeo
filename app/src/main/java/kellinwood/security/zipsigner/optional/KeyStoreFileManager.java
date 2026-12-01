@@ -14,6 +14,9 @@ import java.security.KeyStore;
 import java.security.Provider;
 import java.security.Security;
 import java.security.cert.Certificate;
+import java.util.Locale;
+import java.util.ArrayList;
+import java.util.List;
 
 import kellinwood.logging.Logger;
 
@@ -68,31 +71,128 @@ public class KeyStoreFileManager {
         return ks;
     }
 
-    public static KeyStore loadKeyStore( String keystorePath, char[] password)
-        throws Exception
-    {
-        KeyStore ks = null;
-        try {
-            ks = new JksKeyStore();
-            FileInputStream fis = new FileInputStream( keystorePath);
-            ks.load( fis, password);
-            fis.close();
-            return ks;
-        } catch (LoadKeystoreException x) {
-            // This type of exception is thrown when the keystore is a JKS keystore, but the file is malformed
-            // or the validity/password check failed.  In this case don't bother to attempt loading it as a BKS keystore.
-            throw x;
-        } catch (Exception x) {
-            // logger.warning( x.getMessage(), x);
+    public static KeyStore loadKeyStore(String keystorePath, char[] password) throws Exception {
+        File file = new File(keystorePath);
+        if (!file.isFile() || file.length() == 0L) {
+            throw new IOException("The keystore file is missing or empty.");
+        }
+
+        String name = file.getName().toLowerCase(Locale.ROOT);
+        boolean bksExtension = name.endsWith(".bks");
+        boolean jksSignature = hasJksSignature(file);
+        if (jksSignature) return loadJks(file, password);
+
+        String[] formats = bksExtension
+                ? new String[]{"BKS", "PKCS12", "JKS"}
+                : new String[]{"PKCS12", "JKS", "BKS"};
+        List<Exception> failures = new ArrayList<>();
+        for (String format : formats) {
             try {
-                ks = KeyStore.getInstance("bks", getProvider());
-                FileInputStream fis = new FileInputStream( keystorePath);
-                ks.load( fis, password);
-                fis.close();
-                return ks;
-            } catch (Exception e) {
-                throw new RuntimeException("Failed to load keystore: " + e.getMessage(), e);
+                return loadWithType(file, password, format);
+            } catch (Exception error) {
+                failures.add(error);
             }
+        }
+        Exception best = chooseKeystoreFailure(failures);
+        String message = best == null ? "unsupported or invalid keystore" : best.getMessage();
+        if (message == null || message.trim().isEmpty() || isWrongFormatError(best)) {
+            message = "The file is not a supported JKS, BKS or PKCS#12 keystore, or its password is incorrect.";
+        } else if (!message.toLowerCase(Locale.ROOT).contains("password")) {
+            message = "Could not read the signing keystore: " + message;
+        }
+        RuntimeException exception = new RuntimeException("Failed to load keystore: " + message, best);
+        for (Exception failure : failures) {
+            if (failure != best) exception.addSuppressed(failure);
+        }
+        throw exception;
+    }
+
+    private static KeyStore loadJks(File file, char[] password) throws Exception {
+        Exception platformError = null;
+        try {
+            KeyStore store = KeyStore.getInstance("JKS");
+            try (FileInputStream input = new FileInputStream(file)) {
+                store.load(input, password);
+            }
+            return store;
+        } catch (Exception error) {
+            platformError = error;
+        }
+        try {
+            KeyStore store = new JksKeyStore();
+            try (FileInputStream input = new FileInputStream(file)) {
+                store.load(input, password);
+            }
+            return store;
+        } catch (Exception customError) {
+            if (platformError != null) customError.addSuppressed(platformError);
+            throw customError;
+        }
+    }
+
+    private static Exception chooseKeystoreFailure(List<Exception> failures) {
+        if (failures == null || failures.isEmpty()) return null;
+        for (int i = failures.size() - 1; i >= 0; i--) {
+            Exception error = failures.get(i);
+            String message = error.getMessage();
+            if (message == null) continue;
+            String lower = message.toLowerCase(Locale.ROOT);
+            if (lower.contains("password") || lower.contains("tampered")
+                    || lower.contains("integrity") || lower.contains("mac invalid")) return error;
+        }
+        for (int i = failures.size() - 1; i >= 0; i--) {
+            Exception error = failures.get(i);
+            if (!isWrongFormatError(error)) return error;
+        }
+        return failures.get(0);
+    }
+
+    private static boolean hasJksSignature(File file) throws IOException {
+        try (FileInputStream input = new FileInputStream(file)) {
+            int first = input.read();
+            int second = input.read();
+            int third = input.read();
+            int fourth = input.read();
+            return first == 0xFE && second == 0xED && third == 0xFE && fourth == 0xED;
+        }
+    }
+
+    private static boolean isWrongFormatError(Exception error) {
+        if (error == null || error.getMessage() == null) return true;
+        String lower = error.getMessage().toLowerCase(Locale.ROOT);
+        return lower.contains("not a javakeystore") || lower.contains("not a java keystore")
+                || lower.contains("wrong version") || lower.contains("der input")
+                || lower.contains("stream does not represent") || lower.contains("unrecognized keystore format");
+    }
+
+    private static KeyStore loadWithType(File file, char[] password, String type) throws Exception {
+        if ("JKS".equals(type)) return loadJks(file, password);
+        if ("BKS".equals(type)) {
+            KeyStore store = KeyStore.getInstance("BKS", getProvider());
+            try (FileInputStream input = new FileInputStream(file)) {
+                store.load(input, password);
+            }
+            return store;
+        }
+        Exception platformError;
+        try {
+            KeyStore store = KeyStore.getInstance("PKCS12");
+            try (FileInputStream input = new FileInputStream(file)) {
+                store.load(input, password);
+            }
+            return store;
+        } catch (Exception error) {
+            platformError = error;
+        }
+        try {
+            KeyStore store = KeyStore.getInstance("PKCS12", getProvider());
+            try (FileInputStream input = new FileInputStream(file)) {
+                store.load(input, password);
+            }
+            return store;
+        } catch (Exception providerError) {
+            providerError.addSuppressed(platformError);
+            throw providerError;
         }
     }
 

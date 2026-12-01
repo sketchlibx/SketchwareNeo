@@ -4,6 +4,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 
+import android.content.Context;
+import java.util.Collections;
+import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -12,6 +15,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import neo.sketchware.ai.AiHttpUtil;
+import neo.sketchware.ai.AiImageAttachment;
+import neo.sketchware.ai.AiImagePayloads;
 import neo.sketchware.ai.AiModelConfig;
 import neo.sketchware.ai.AiProvider;
 import neo.sketchware.ai.AiResponseCallback;
@@ -25,8 +30,21 @@ public class GeminiProvider implements AiProvider {
     @Override public String getProviderName() { return "Google Gemini"; }
     @Override public boolean requiresCustomEndpoint() { return false; }
 
+    @Override public boolean supportsImages() { return true; }
+
+    @Override
+    public void sendRequest(Context context, AiModelConfig config, String systemPrompt, String userPrompt,
+                            List<AiImageAttachment> images, AiResponseCallback callback) {
+        send(config, systemPrompt, userPrompt, images, callback);
+    }
+
     @Override
     public void sendRequest(AiModelConfig config, String systemPrompt, String userPrompt, AiResponseCallback callback) {
+        send(config, systemPrompt, userPrompt, Collections.emptyList(), callback);
+    }
+
+    private void send(AiModelConfig config, String systemPrompt, String userPrompt,
+                      List<AiImageAttachment> images, AiResponseCallback callback) {
         EXECUTOR.execute(() -> {
             try {
                 if (config == null || TextUtils.isEmpty(config.apiKey)) throw new IllegalArgumentException("Gemini API key is missing. Edit the agent and add your Google AI Studio key.");
@@ -36,6 +54,7 @@ public class GeminiProvider implements AiProvider {
                 userPart.put("text", userPrompt == null ? "" : userPrompt);
                 JSONArray userParts = new JSONArray();
                 userParts.put(userPart);
+                AiImagePayloads.appendGeminiParts(userParts, images);
                 JSONObject userContent = new JSONObject();
                 userContent.put("role", "user");
                 userContent.put("parts", userParts);

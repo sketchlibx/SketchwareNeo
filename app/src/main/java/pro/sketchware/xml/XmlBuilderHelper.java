@@ -56,7 +56,7 @@ public class XmlBuilderHelper {
             }
         }
 
-        stringBuilder.setNodeValue(value);
+        stringBuilder.setNodeValue(AndroidResourceStringEscaper.escapeXmlText(value));
         rootBuilder.addChildNode(stringBuilder);
     }
 

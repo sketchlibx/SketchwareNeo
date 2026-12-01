@@ -1,6 +1,7 @@
 package com.besome.sketch.editor.manage.view;
 
 import android.content.Intent;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
@@ -16,6 +17,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.drawable.DrawableCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -24,18 +26,22 @@ import com.besome.sketch.lib.base.BaseAppCompatActivity;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.switchmaterial.SwitchMaterial;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -43,8 +49,8 @@ import java.util.concurrent.Executors;
 import a.a.a.hC;
 import a.a.a.jC;
 import pro.sketchware.R;
+import pro.sketchware.utility.ThemeUtils;
 
-/** UI for exporting one or more native screen definitions to a .swnscreen package. */
 public final class ScreenPackageExportActivity extends BaseAppCompatActivity {
     private static final int REQUEST_CREATE_PACKAGE = 721;
     private static final int MAX_SELECTION = 50;
@@ -67,7 +73,7 @@ public final class ScreenPackageExportActivity extends BaseAppCompatActivity {
     @Override public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         projectId = getIntent().getStringExtra("sc_id");
-        if (projectId == null || projectId.isBlank()) {
+        if (projectId == null || projectId.trim().isEmpty()) {
             finishWithMessage("No target project was supplied.");
             return;
         }
@@ -78,11 +84,16 @@ public final class ScreenPackageExportActivity extends BaseAppCompatActivity {
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(com.google.android.material.color.MaterialColors.getColor(root, R.attr.colorSurface));
+        root.setBackgroundColor(MaterialColors.getColor(root, R.attr.colorSurface));
         MaterialToolbar toolbar = new MaterialToolbar(this);
         toolbar.setTitle("Export screen");
         toolbar.setSubtitle("Create a Sketchware Neo screen package");
-        toolbar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material);
+        toolbar.setNavigationIcon(R.drawable.arrow_left);
+        Drawable navigationIcon = toolbar.getNavigationIcon();
+        if (navigationIcon != null) {
+            DrawableCompat.setTint(DrawableCompat.wrap(navigationIcon.mutate()),
+                    ThemeUtils.getColor(this, R.attr.colorOnSurface));
+        }
         toolbar.setNavigationOnClickListener(v -> finish());
         root.addView(toolbar, new LinearLayout.LayoutParams(-1, dp(64)));
 
@@ -179,16 +190,33 @@ public final class ScreenPackageExportActivity extends BaseAppCompatActivity {
     private void loadScreens() {
         try {
             hC registry = jC.b(projectId);
+            boolean hasMainScreen = false;
             if (registry != null && registry.b() != null) {
                 for (ProjectFileBean bean : registry.b()) {
-                    if (bean != null && bean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY && bean.fileName != null && !bean.fileName.isBlank()) allScreens.add(bean);
+                    if (bean == null || bean.fileName == null || bean.fileName.trim().isEmpty()
+                            || bean.fileType != ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY) continue;
+                    allScreens.add(bean);
+                    if ("main".equals(bean.fileName)) hasMainScreen = true;
                 }
+            }
+            if (!hasMainScreen) {
+                allScreens.add(new ProjectFileBean(ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY, "main"));
             }
             allScreens.sort((a, b) -> a.fileName.compareToIgnoreCase(b.fileName));
             emptyView.setText(allScreens.isEmpty() ? "No activity screens were found in this project." : "");
             adapter.setItems(allScreens);
             selectAll.setEnabled(!allScreens.isEmpty());
             includeJava.setEnabled(true);
+            String[] preselected = getIntent().getStringArrayExtra("preselected_screens");
+            if (preselected != null) {
+                for (String name : preselected) {
+                    for (ProjectFileBean bean : allScreens) {
+                        if (bean.fileName.equals(name) && selected.size() < MAX_SELECTION) selected.add(name);
+                    }
+                }
+                adapter.notifyDataSetChanged();
+                updateSelectionUi();
+            }
         } catch (Exception error) {
             emptyView.setText("Could not load the project's screens: " + safeMessage(error));
         }
@@ -208,7 +236,6 @@ public final class ScreenPackageExportActivity extends BaseAppCompatActivity {
         includeJavaAfterPicker = includeJava.isChecked();
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        // A generic MIME type works with more SAF providers; the Sketchware Neo-only suffix identifies the actual file format.
         intent.setType("application/octet-stream");
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{ScreenPackageManager.MIME_TYPE, "application/zip", "application/octet-stream"});
         intent.putExtra(Intent.EXTRA_TITLE, "SketchwareScreens" + ScreenPackageManager.FILE_EXTENSION);
@@ -232,15 +259,15 @@ public final class ScreenPackageExportActivity extends BaseAppCompatActivity {
             try {
                 temp = ScreenPackageManager.createExportFile(this, projectId, names,
                         new ScreenPackageManager.ExportOptions(includeLogicAfterPicker, includeJavaAfterPicker));
-                try (InputStream input = new java.io.FileInputStream(temp);
+                try (InputStream input = new FileInputStream(temp);
                      OutputStream output = getContentResolver().openOutputStream(uri, "wt")) {
-                    if (output == null) throw new java.io.IOException("The selected location could not be opened for writing.");
+                    if (output == null) throw new IOException("The selected location could not be opened for writing.");
                     byte[] buffer = new byte[16 * 1024];
                     long total = 0;
                     int read;
                     while ((read = input.read(buffer)) != -1) {
                         total += read;
-                        if (total > 64L * 1024L * 1024L) throw new java.io.IOException("The exported package exceeded 64 MB.");
+                        if (total > 64L * 1024L * 1024L) throw new IOException("The exported package exceeded 64 MB.");
                         output.write(buffer, 0, read);
                     }
                     output.flush();
@@ -308,7 +335,7 @@ public final class ScreenPackageExportActivity extends BaseAppCompatActivity {
         TextView view = new TextView(this);
         view.setText(value);
         view.setTextSize(size);
-        view.setTextColor(com.google.android.material.color.MaterialColors.getColor(view, attrColor));
+        view.setTextColor(MaterialColors.getColor(view, attrColor));
         return view;
     }
 
@@ -321,7 +348,7 @@ public final class ScreenPackageExportActivity extends BaseAppCompatActivity {
     private int dp(float value) { return Math.round(getResources().getDisplayMetrics().density * value); }
     private static String safeMessage(Throwable error) {
         String value = error == null ? null : error.getMessage();
-        return value == null || value.isBlank() ? "Unknown error" : value;
+        return value == null || value.trim().isEmpty() ? "Unknown error" : value;
     }
 
     @Override public void onDestroy() { executor.shutdownNow(); super.onDestroy(); }
@@ -332,8 +359,8 @@ public final class ScreenPackageExportActivity extends BaseAppCompatActivity {
         void setItems(List<ProjectFileBean> values) { source.clear(); source.addAll(values); filter(searchInput == null || searchInput.getText() == null ? "" : searchInput.getText().toString()); }
         void filter(String query) {
             visible.clear();
-            String needle = query == null ? "" : query.trim().toLowerCase(java.util.Locale.ROOT);
-            for (ProjectFileBean bean : source) if (needle.isEmpty() || bean.fileName.toLowerCase(java.util.Locale.ROOT).contains(needle)) visible.add(bean);
+            String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+            for (ProjectFileBean bean : source) if (needle.isEmpty() || bean.fileName.toLowerCase(Locale.ROOT).contains(needle)) visible.add(bean);
             notifyDataSetChanged();
             updateEmptyVisibility();
         }

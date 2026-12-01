@@ -4,6 +4,7 @@
 
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
@@ -22,6 +23,8 @@
     <application
         android:name=".SketchApplication"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:appComponentFactory="androidx.core.app.CoreComponentFactory"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -29,7 +32,11 @@
         android:requestLegacyExternalStorage="true"
         android:theme="@style/Theme.SketchwarePro"
         android:usesCleartextTraffic="true"
-        tools:targetApi="p">
+        tools:targetApi="s">
+        <receiver
+            android:name="neo.sketchware.ai.AgentRunActionReceiver"
+            android:exported="false" />
+
         <service
             android:name="pro.sketchware.update.AppUpdateJobService"
             android:permission="android.permission.BIND_JOB_SERVICE"
@@ -101,6 +108,11 @@
             android:theme="@style/Theme.SketchwarePro.SmallToolbar"
             android:windowSoftInputMode="adjustPan|stateAlwaysHidden" />
         <activity
+            android:name="com.besome.sketch.editor.manage.lottie.LottieManagerActivity"
+            android:exported="false"
+            android:label="@string/design_actionbar_title_manager_lottie"
+            android:theme="@style/Theme.SketchwarePro" />
+        <activity
             android:name="com.besome.sketch.editor.PropertyActivity"
             android:configChanges="orientation|screenSize" />
         <activity
@@ -117,15 +129,22 @@
         <activity android:name="com.besome.sketch.tools.CompileLogActivity" />
         <activity android:name="com.besome.sketch.tools.CollectErrorActivity" />
         <activity
+            android:name="com.besome.sketch.tools.KeyStoreManagerActivity"
+            android:exported="false" />
+        <activity
             android:name="com.besome.sketch.tools.NewKeyStoreActivity"
-            android:configChanges="orientation|screenSize" />
+            android:configChanges="orientation|screenSize"
+            android:exported="false" />
+        <activity
+            android:name="com.besome.sketch.tools.KeystoreDetailsActivity"
+            android:exported="false" />
         <activity
             android:name="com.besome.sketch.export.ExportProjectActivity"
             android:configChanges="orientation|screenSize" />
         <activity
             android:name="com.besome.sketch.design.DesignActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
-            android:windowSoftInputMode="stateHidden"
+            android:windowSoftInputMode="adjustResize|stateHidden"
             android:theme="@style/Theme.SketchwarePro.SmallToolbar" />
         <activity
             android:name="pro.sketchware.activities.main.activities.OnboardingActivity"
@@ -292,6 +311,41 @@
             android:label="C/C++ Manager"
             android:windowSoftInputMode="stateVisible" />
         <activity
+            android:name="pro.sketchware.activities.build.BuildActivity"
+            android:label="Build activity"
+            android:exported="false" />
+        <activity
+            android:name="neo.sketchware.buildtools.AndroidSdkManagerActivity"
+            android:label="Android SDK platforms"
+            android:exported="false" />
+        <activity
+            android:name="neo.sketchware.buildtools.Aapt2ManagerActivity"
+            android:label="AAPT2"
+            android:exported="false" />
+        <activity
+            android:name="neo.sketchware.buildtools.JavaCompilerActivity"
+            android:label="Java compiler"
+            android:exported="false" />
+        <activity
+            android:name="neo.sketchware.buildtools.NativeToolManagerActivity"
+            android:label="Build runtime tools"
+            android:exported="false" />
+        <activity
+            android:name="pro.sketchware.activities.preview.XmlBlueprintActivity"
+            android:exported="false" />
+        <activity
+            android:name="neo.sketchware.buildtools.NativeToolchainActivity"
+            android:label="Native Toolchain"
+            android:exported="false" />
+        <activity
+            android:name="neo.sketchware.buildtools.RemoteDebugActivity"
+            android:label="Wireless debugging"
+            android:exported="false" />
+        <activity
+            android:name="neo.sketchware.buildtools.BuildToolsActivity"
+            android:label="Build Tools"
+            android:exported="false" />
+        <activity
             android:name="mod.hey.studios.activity.managers.cpp.NativeToolsActivity"
             android:label="Native Tools (C / C++)"
             android:configChanges="orientation|screenSize" />
@@ -440,6 +494,13 @@
         <activity
             android:name="neo.sketchware.ai.AiSettingsActivity"
             android:configChanges="orientation|screenSize" />
+        <activity
+            android:name="neo.sketchware.ai.AiAgentSettingsActivity"
+            android:configChanges="orientation|screenSize" />
+        <activity
+            android:name="neo.sketchware.ai.LocalModelsActivity"
+            android:configChanges="orientation|screenSize"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity
             android:name="neo.sketchware.ai.AgentWorkspaceActivity"
             android:configChanges="orientation|screenSize"

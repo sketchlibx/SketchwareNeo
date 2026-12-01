@@ -22,11 +22,9 @@ import java.util.Set;
 
 import javax.net.ssl.HttpsURLConnection;
 
-/** Secure HTTPS catalog reader/downloader. The app does not ship a fake/default marketplace endpoint. */
 public final class PluginMarketplaceRepository {
-    private static final String PREFS = "plugin_marketplace_settings";
-    private static final String KEY_CATALOG_URL = "catalog_url";
     public static final String DEFAULT_CATALOG_URL = "https://plugin.sketchlib.in/api/v1/catalog.json";
+    private static final String PREFS = "sketchlib_plugin_marketplace";
     private static final String KEY_CATALOG_CACHE_PREFIX = "catalog_cache.";
     private static final String KEY_CATALOG_CACHE_TIME_PREFIX = "catalog_cache_time.";
     private static final long CATALOG_CACHE_TTL_MS = 5L * 60L * 1000L;
@@ -37,25 +35,15 @@ public final class PluginMarketplaceRepository {
 
     private PluginMarketplaceRepository() {}
 
-    public static String getCatalogUrl(Context context) {
-        return prefs(context).getString(KEY_CATALOG_URL, DEFAULT_CATALOG_URL).trim();
-    }
-
-    public static void setCatalogUrl(Context context, String url) {
-        String normalized = url == null ? "" : url.trim();
-        if (!normalized.isEmpty()) requireHttps(normalized, "catalog URL");
-        prefs(context).edit().putString(KEY_CATALOG_URL, normalized).apply();
-    }
-
     /** Returns the last catalog version successfully installed when a legacy manifest has no version field. */
     public static String getInstalledVersion(Context context, String pluginId) {
         String key = installedVersionKey(pluginId);
-        return key == null ? "" : prefs(context).getString(key, "").trim();
+        return key == null || context == null ? "" : prefs(context).getString(key, "").trim();
     }
 
     public static void recordInstalledVersion(Context context, String pluginId, String version) {
         String key = installedVersionKey(pluginId);
-        if (key == null || version == null || !PluginVersionUtils.isValidVersion(version)) return;
+        if (key == null || context == null || version == null || !PluginVersionUtils.isValidVersion(version)) return;
         prefs(context).edit().putString(key, version.trim()).apply();
     }
 
@@ -64,13 +52,14 @@ public final class PluginMarketplaceRepository {
         if (key != null && context != null) prefs(context).edit().remove(key).apply();
     }
 
+    private static SharedPreferences prefs(Context context) {
+        Context appContext = context.getApplicationContext();
+        return (appContext == null ? context : appContext).getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
     private static String installedVersionKey(String pluginId) {
         return pluginId != null && PLUGIN_ID_PATTERN.matcher(pluginId).matches()
                 ? KEY_INSTALLED_VERSION_PREFIX + pluginId : null;
-    }
-
-    private static SharedPreferences prefs(Context context) {
-        return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
     public static List<PluginCatalogItem> fetchCatalog(String catalogUrl) throws Exception {

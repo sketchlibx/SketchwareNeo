@@ -56,6 +56,8 @@ import pro.sketchware.utility.FileResConfig;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.ThemeUtils;
+import android.view.Gravity;
+import android.widget.ImageView;
 
 @SuppressLint("SetTextI18n")
 public class ManageResourceActivity extends BaseAppCompatActivity {
@@ -92,6 +94,7 @@ public class ManageResourceActivity extends BaseAppCompatActivity {
         super.onCreate(savedInstanceState);
         binding = ManageFileBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        binding.filesListRecyclerView.setItemAnimator(null);
 
         if (getIntent().hasExtra("sc_id")) {
             numProj = getIntent().getStringExtra("sc_id");
@@ -150,8 +153,7 @@ public class ManageResourceActivity extends BaseAppCompatActivity {
     }
 
     private void refresh() {
-        isTreeViewEnabled = ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_TREE_VIEW)
-                && ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_RESOURCE_TREE_VIEW);
+        isTreeViewEnabled = ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_TREE_VIEW);
 
         if (isTreeViewEnabled) {
             rootNodes.clear();
@@ -546,7 +548,7 @@ public class ManageResourceActivity extends BaseAppCompatActivity {
         private View createSheetItem(String text, int iconRes, Runnable action) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         row.setClickable(true);
         row.setFocusable(true);
         
@@ -557,7 +559,7 @@ public class ManageResourceActivity extends BaseAppCompatActivity {
         int pad = SketchwareUtil.dpToPx(16);
         row.setPadding(pad, pad, pad, pad);
 
-        android.widget.ImageView icon = new android.widget.ImageView(this);
+        ImageView icon = new ImageView(this);
         icon.setImageResource(iconRes);
         icon.setColorFilter(ThemeUtils.getColor(this, R.attr.colorOnSurfaceVariant));
         row.addView(icon, new LinearLayout.LayoutParams(SketchwareUtil.dpToPx(24), SketchwareUtil.dpToPx(24)));

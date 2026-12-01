@@ -23,6 +23,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.appcompat.widget.Toolbar;
 
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
@@ -43,6 +46,7 @@ import mod.jbk.code.CodeEditorColorSchemes;
 import mod.jbk.code.CodeEditorLanguages;
 
 import pro.sketchware.R;
+import pro.sketchware.databinding.ActivityCodeHighlightingSettingsBinding;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.ThemeUtils;
 
@@ -50,6 +54,7 @@ public class CodeHighlightingSettingsActivity extends BaseAppCompatActivity {
     private final Map<String, TextView> colorValues = new LinkedHashMap<>();
     private final Map<String, View> colorSwatches = new LinkedHashMap<>();
     private final ArrayList<ProfileCard> profileCards = new ArrayList<>();
+    private ActivityCodeHighlightingSettingsBinding binding;
     private LinearLayout content;
     private CodeEditor previewEditor;
     private TextView previewJavaTab;
@@ -57,7 +62,6 @@ public class CodeHighlightingSettingsActivity extends BaseAppCompatActivity {
     private String previewFileName = "MainActivity.java";
     private TextView appearanceSummary;
     private LinearLayout appearanceChoices;
-    private View applyButton;
 
     private static final String SAMPLE_CODE =
             "public class MainActivity extends AppCompatActivity {\n" +
@@ -73,61 +77,35 @@ public class CodeHighlightingSettingsActivity extends BaseAppCompatActivity {
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
+        enableEdgeToEdgeNoContrast();
         super.onCreate(savedInstanceState);
-        setContentView(createContent());
-    }
+        binding = ActivityCodeHighlightingSettingsBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
 
-    private View createContent() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(ThemeUtils.getColor(this, R.attr.colorSurface));
-
-        Toolbar toolbar = new Toolbar(this);
-        toolbar.setNavigationIcon(R.drawable.ic_mtrl_arrow_back);
-        toolbar.setNavigationOnClickListener(v -> finish());
-        LinearLayout titleStack = new LinearLayout(this);
-        titleStack.setOrientation(LinearLayout.VERTICAL);
-        titleStack.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text("Code Highlighting", 20, R.attr.colorOnSurface, true);
-        TextView subtitle = text("Customize syntax colors for the code editor", 12, R.attr.colorOnSurfaceVariant, false);
-        titleStack.addView(title);
-        titleStack.addView(subtitle);
-        Toolbar.LayoutParams titleParams = new Toolbar.LayoutParams(-2, -1, Gravity.START | Gravity.CENTER_VERTICAL);
-        titleParams.leftMargin = dp(12);
-        toolbar.addView(titleStack, titleParams);
-        root.addView(toolbar, new LinearLayout.LayoutParams(-1, dp(64)));
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setClipToPadding(false);
-        content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(8), dp(16), dp(20));
-        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
-
+        binding.toolbar.setNavigationOnClickListener(view -> finish());
+        binding.applyButton.setOnClickListener(view -> {
+            refreshPreview();
+            SketchwareUtil.toast("Code highlighting preferences applied");
+            finish();
+        });
+        content = binding.content;
         addHeroCard();
         addProfileSection();
         addAppearanceSection();
         addPreviewSection();
         addCustomColorsSection();
 
-        MaterialButton apply = new MaterialButton(this);
-        apply.setText("Apply changes");
-        apply.setIconResource(R.drawable.ic_mtrl_check);
-        apply.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
-        apply.setTextSize(15);
-        apply.setCornerRadius(dp(28));
-        apply.setOnClickListener(v -> {
-            refreshPreview();
-            SketchwareUtil.toast("Code highlighting preferences applied");
-            finish();
+        ViewCompat.setOnApplyWindowInsetsListener(binding.getRoot(), (view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            binding.toolbar.setPadding(
+                    binding.toolbar.getPaddingLeft(), bars.top,
+                    binding.toolbar.getPaddingRight(), binding.toolbar.getPaddingBottom());
+            binding.toolbar.getLayoutParams().height = dp(64) + bars.top;
+            binding.footer.setPadding(
+                    binding.footer.getPaddingLeft(), binding.footer.getPaddingTop(),
+                    binding.footer.getPaddingRight(), bars.bottom + dp(12));
+            return WindowInsetsCompat.CONSUMED;
         });
-        LinearLayout footer = new LinearLayout(this);
-        footer.setPadding(dp(16), dp(8), dp(16), dp(12));
-        footer.addView(apply, new LinearLayout.LayoutParams(-1, dp(52)));
-        root.addView(footer);
-        return root;
     }
 
     private void addHeroCard() {
@@ -197,9 +175,9 @@ public class CodeHighlightingSettingsActivity extends BaseAppCompatActivity {
 
     private void addProfileCard(LinearLayout parent, String label, String profile, String appearance, int[] colors) {
         MaterialCardView item = new MaterialCardView(this);
-        item.setRadius(dp(17));
+        item.setRadius(dp(24));
         item.setCardElevation(0);
-        item.setStrokeWidth(dp(1));
+        item.setStrokeWidth(0);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(126), dp(132));
         params.setMargins(dp(4), 0, dp(4), 0);
         LinearLayout body = new LinearLayout(this);
@@ -482,9 +460,9 @@ public class CodeHighlightingSettingsActivity extends BaseAppCompatActivity {
                         CodeEditorColorSchemes.KEY_CUSTOM_PROFILE_NAME, "Custom");
                 card.nameView.setText(TextUtils.isEmpty(customName) ? "Custom" : customName);
             }
-            card.card.setStrokeColor(ThemeUtils.getColor(this, selected ? R.attr.colorPrimary : R.attr.colorOutlineVariant));
-            card.card.setStrokeWidth(selected ? dp(2) : dp(1));
-            card.card.setCardBackgroundColor(ThemeUtils.getColor(this, selected ? R.attr.colorSecondaryContainer : R.attr.colorSurfaceContainer));
+            card.card.setStrokeWidth(0);
+            card.card.setCardBackgroundColor(ThemeUtils.getColor(this,
+                    selected ? R.attr.colorSecondaryContainer : R.attr.colorSurfaceContainerLow));
         }
     }
 
@@ -584,17 +562,16 @@ public class CodeHighlightingSettingsActivity extends BaseAppCompatActivity {
 
     private MaterialCardView card(int style) {
         MaterialCardView card = new MaterialCardView(this);
-        card.setRadius(dp(20));
+        card.setRadius(dp(24));
         card.setCardElevation(0);
-        card.setStrokeWidth(dp(1));
-        card.setStrokeColor(ThemeUtils.getColor(this, R.attr.colorOutlineVariant));
-        card.setCardBackgroundColor(ThemeUtils.getColor(this, R.attr.colorSurfaceContainer));
+        card.setStrokeWidth(0);
+        card.setCardBackgroundColor(ThemeUtils.getColor(this, R.attr.colorSurfaceContainerLow));
         return card;
     }
 
     private LinearLayout.LayoutParams sectionMargins() {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.bottomMargin = dp(14);
+        params.bottomMargin = dp(16);
         return params;
     }
 

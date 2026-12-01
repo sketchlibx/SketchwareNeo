@@ -43,6 +43,7 @@ public class ImportFontFragment extends qA {
     private FrManageFontListBinding binding;
     private fontAdapter adapter;
     private ManageFontBinding actBinding;
+    private final ArrayList<String> pendingFontFileDeletes = new ArrayList<>();
 
     public String getResourceFilePath(ProjectResourceBean resourceBean) {
         String resFullName = resourceBean.resFullName;
@@ -145,6 +146,13 @@ public class ImportFontFragment extends qA {
             }
         }
 
+        for (String obsoletePath : pendingFontFileDeletes) {
+            try {
+                oB.c(obsoletePath);
+            } catch (Exception ignored) { }
+        }
+        pendingFontFileDeletes.clear();
+
         for (int i = 0; i < projectResourceBeans.size(); i++) {
             ProjectResourceBean resourceBean = projectResourceBeans.get(i);
             if (resourceBean.isNew) {
@@ -179,15 +187,34 @@ public class ImportFontFragment extends qA {
     public void toFontActivity() {
         Intent intent = new Intent(getContext(), AddFontActivity.class);
         intent.putExtra("sc_id", sc_id);
+        intent.putExtra("dir_path", dirPath);
         intent.putStringArrayListExtra("font_names", getResourceNames());
         startActivityForResult(intent, 271);
+    }
+
+    private ArrayList<String> getResourceNamesExcept(String excludedName) {
+        ArrayList<String> names = getResourceNames();
+        names.remove(excludedName);
+        return names;
+    }
+
+    private void editFont(int position) {
+        if (position < 0 || position >= projectResourceBeans.size()) return;
+        adapter.selectedPosition = position;
+        ProjectResourceBean resource = projectResourceBeans.get(position);
+        Intent intent = new Intent(getContext(), AddFontActivity.class);
+        intent.putExtra("sc_id", sc_id);
+        intent.putExtra("dir_path", dirPath);
+        intent.putExtra("request_code", 272);
+        intent.putExtra("resource_bean", resource.clone());
+        intent.putStringArrayListExtra("font_names", getResourceNamesExcept(resource.resName));
+        startActivityForResult(intent, 272);
     }
 
     @Override
     public void onActivityCreated(Bundle bundle) {
         super.onActivityCreated(bundle);
         oB = new oB();
-        oB.f(dirPath);
         projectResourceBeans = new ArrayList<>();
         if (bundle == null) {
             sc_id = requireActivity().getIntent().getStringExtra("sc_id");
@@ -201,6 +228,7 @@ public class ImportFontFragment extends qA {
             dirPath = bundle.getString("dir_path");
             projectResourceBeans = bundle.getParcelableArrayList("fonts");
         }
+        oB.f(dirPath);
 
         adapter.notifyDataSetChanged();
         toggleEmptyStateVisibility();
@@ -219,6 +247,13 @@ public class ImportFontFragment extends qA {
             SketchwareUtil.toast(Helper.getResString(R.string.design_manager_message_add_complete));
         } else if (requestCode == 272 && resultCode == Activity.RESULT_OK) {
             resourceBean = intent.getParcelableExtra("resource_bean");
+            if (resourceBean == null || adapter.selectedPosition < 0 || adapter.selectedPosition >= projectResourceBeans.size()) return;
+            ProjectResourceBean previousResource = projectResourceBeans.get(adapter.selectedPosition);
+            String previousPath = previousResource.isNew ? previousResource.resFullName : getResourceFilePath(previousResource);
+            int extensionStart = resourceBean.resFullName == null ? -1 : resourceBean.resFullName.lastIndexOf('.');
+            String newExtension = extensionStart >= 0 ? resourceBean.resFullName.substring(extensionStart) : ".ttf";
+            String newPath = dirPath + File.separator + resourceBean.resName + newExtension;
+            if (previousPath != null && !previousPath.equals(newPath)) pendingFontFileDeletes.add(previousPath);
             projectResourceBeans.set(adapter.selectedPosition, resourceBean);
             adapter.notifyDataSetChanged();
             toggleEmptyStateVisibility();
@@ -385,7 +420,7 @@ public class ImportFontFragment extends qA {
                         projectResourceBeans.get(selectedPosition).isSelected = newState;
                         notifyItemChanged(selectedPosition);
                     } else {
-                        importFont(projectResourceBeans.get(getLayoutPosition()).resFullName, getResourceFilePath(projectResourceBeans.get(getLayoutPosition())));
+                        editFont(getBindingAdapterPosition());
                     }
                 });
 

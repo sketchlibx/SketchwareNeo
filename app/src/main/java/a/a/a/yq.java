@@ -18,6 +18,8 @@ import com.besome.sketch.editor.manage.library.material3.Material3LibraryManager
 import java.io.File;
 import java.io.IOException;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -29,11 +31,13 @@ import java.util.regex.Pattern;
 import mod.hey.studios.build.BuildSettings;
 import mod.hey.studios.project.ProjectSettings;
 import mod.hey.studios.util.ProjectFile;
+import mod.sketchlibx.importer.GradleParser;
 import mod.hey.studios.activity.managers.cpp.CppBuildHelper;
 import mod.hey.studios.activity.managers.cpp.CppExporter;
 import mod.hilal.saif.blocks.CommandBlock;
 import mod.pranav.viewbinding.ViewBindingBuilder;
 import pro.sketchware.SketchApplication;
+import neo.sketchware.buildtools.BuildToolVersions;
 import pro.sketchware.util.library.BuiltInLibraryManager;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.xml.XmlBuilder;
@@ -43,6 +47,7 @@ public class yq {
 
     private static final String FIREBASE_DATABASE_STORAGE_LOCATION_MATCHER = "(-default-rtdb)?\\.[a-z](.?)+";
     private static final Pattern PACKAGE_PLACEHOLDER_PATTERN = Pattern.compile("<\\?package_name\\?>");
+    private static final String BUILD_CONFIG_GENERATED_MARKER = "// NEO_GENERATED_BUILD_CONFIG:";
 
     public final String assetsPath;
     public final String cppFilesPath;
@@ -191,13 +196,70 @@ public class yq {
         fileUtil.b(rJavaDirectoryPath);
     }
 
+    /** Returns true when the app package contains a user-authored BuildConfig class. */
+    public boolean hasUserBuildConfigSource() {
+        File packageDirectory = new File(javaFilesPath, packageNameAsFolders);
+        File javaFile = new File(packageDirectory, "BuildConfig.java");
+        if (javaFile.isFile() && !isNeoGeneratedBuildConfig(javaFile)) return true;
+
+        File kotlinInJavaSource = new File(packageDirectory, "BuildConfig.kt");
+        if (kotlinInJavaSource.isFile()) return true;
+
+        File kotlinSourceRoot = new File(generatedFilesPath, "kotlin" + File.separator + packageNameAsFolders);
+        return new File(kotlinSourceRoot, "BuildConfig.kt").isFile();
+    }
+
+    private boolean isNeoGeneratedBuildConfig(File file) {
+        if (file == null || !file.isFile()) return false;
+        String source = FileUtil.readFileIfExist(file.getAbsolutePath());
+        if (source == null || source.isEmpty()) return false;
+
+        int lineEnd = source.indexOf('\n');
+        if (lineEnd > 0) {
+            String firstLine = source.substring(0, lineEnd).trim();
+            if (firstLine.startsWith(BUILD_CONFIG_GENERATED_MARKER)) {
+                String expectedHash = firstLine.substring(BUILD_CONFIG_GENERATED_MARKER.length()).trim();
+                String body = source.substring(lineEnd + 1);
+                return expectedHash.equals(hashBuildConfigSource(body));
+            }
+        }
+
+        return isLegacyGeneratedBuildConfig(source);
+    }
+
+    private boolean isLegacyGeneratedBuildConfig(String source) {
+        if (!source.contains("public final class BuildConfig")
+                || !source.contains("private BuildConfig()")) return false;
+        String[] fields = {"DEBUG", "IS_DEBUG_MODE", "APPLICATION_ID", "BUILD_TYPE", "FLAVOR", "VERSION_CODE", "VERSION_NAME"};
+        for (String field : fields) {
+            if (!source.contains(" " + field + " = ")) return false;
+        }
+        return source.split("public static final", -1).length - 1 == fields.length;
+    }
+
+    private String hashBuildConfigSource(String source) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(source.getBytes(StandardCharsets.UTF_8));
+            StringBuilder value = new StringBuilder(digest.length * 2);
+            for (byte item : digest) value.append(String.format(java.util.Locale.ROOT, "%02x", item & 0xff));
+            return value.toString();
+        } catch (Exception exception) {
+            throw new IllegalStateException("Could not identify the generated BuildConfig source.", exception);
+        }
+    }
+
     public void generateGradleFiles() {
         int minimumSdkVersion = projectSettings.getMinSdkVersion();
         if (N.isGoogleBillingEnabled) {
             minimumSdkVersion = Math.max(minimumSdkVersion, 23);
         }
-        String defaultAppGradle = Lx.getBuildGradleString(VAR_DEFAULT_TARGET_SDK_VERSION, minimumSdkVersion, projectSettings.getValue(ProjectSettings.SETTING_TARGET_SDK_VERSION, String.valueOf(VAR_DEFAULT_TARGET_SDK_VERSION)), N, projectSettings.getValue(ProjectSettings.SETTING_ENABLE_VIEWBINDING, ProjectSettings.SETTING_GENERIC_VALUE_FALSE).equals(ProjectSettings.SETTING_GENERIC_VALUE_TRUE));
-        String defaultProjGradle = Lx.c("8.12.0", "4.4.3");
+        boolean hasUserBuildConfig = hasUserBuildConfigSource();
+        boolean generateGradleBuildConfig = !hasUserBuildConfig;
+        String defaultAppGradle = Lx.getBuildGradleString(projectSettings.getCompileSdkVersion(), minimumSdkVersion,
+                projectSettings.getValue(ProjectSettings.SETTING_TARGET_SDK_VERSION, String.valueOf(VAR_DEFAULT_TARGET_SDK_VERSION)), N,
+                projectSettings.getValue(ProjectSettings.SETTING_ENABLE_VIEWBINDING, ProjectSettings.SETTING_GENERIC_VALUE_FALSE)
+                        .equals(ProjectSettings.SETTING_GENERIC_VALUE_TRUE), generateGradleBuildConfig);
+        String defaultProjGradle = Lx.c(BuildToolVersions.getSelectedAgpVersion(context), "4.4.3");
         String defaultSettingsGradle = Lx.a();
 
         boolean isCustomGradleEnabled = projectSettings.getValue(ProjectSettings.SETTING_ENABLE_CUSTOM_GRADLE, "false").equals("true");
@@ -224,9 +286,18 @@ public class yq {
                 FileUtil.writeFile(pathSettings, defaultSettingsGradle);
             }
 
-            appGradleContent = FileUtil.readFile(pathApp);
+            String storedAppGradleContent = FileUtil.readFile(pathApp);
+            appGradleContent = storedAppGradleContent;
             projGradleContent = FileUtil.readFile(pathProj);
             settingsGradleContent = FileUtil.readFile(pathSettings);
+            if (hasUserBuildConfig) {
+                appGradleContent = Lx.applyUserBuildConfigSourcePolicy(appGradleContent);
+            } else {
+                appGradleContent = Lx.applyGeneratedBuildConfigSourcePolicy(appGradleContent);
+            }
+            if (!appGradleContent.equals(storedAppGradleContent)) {
+                FileUtil.writeFile(pathApp, appGradleContent);
+            }
         }
 
         fileUtil.b(projectMyscPath + File.separator + "app" + File.separator + "build.gradle", appGradleContent);
@@ -312,114 +383,286 @@ public class yq {
 
     public void generateDebugFiles(Context context) {
         boolean logcatEnabled = N.isDebugBuild && new BuildSettings(sc_id).getValue(
-                        BuildSettings.SETTING_ENABLE_LOGCAT, BuildSettings.SETTING_GENERIC_VALUE_TRUE)
+                BuildSettings.SETTING_ENABLE_LOGCAT, BuildSettings.SETTING_GENERIC_VALUE_TRUE)
                 .equals(BuildSettings.SETTING_GENERIC_VALUE_TRUE);
+        File packageSourceDirectory = new File(javaFilesPath, packageNameAsFolders);
+        if (!packageSourceDirectory.exists() && !packageSourceDirectory.mkdirs() && !packageSourceDirectory.isDirectory()) {
+            Log.e("SketchwareBuilder", "Could not create generated Java source directory: " + packageSourceDirectory);
+            return;
+        }
 
-        String javaDir = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + sc_id + "/files/java/";
-
-        File debugActivityFile = new File(javaDir, "DebugActivity.java");
-        if (!debugActivityFile.exists()) {
-            String debugActivityContent = fileUtil.b(
-                    context,
-                    "debug" + File.separator + "DebugActivity.java"
-            );
-            debugActivityContent = PACKAGE_PLACEHOLDER_PATTERN.matcher(debugActivityContent).replaceAll(packageName);
-            fileUtil.b(javaFilesPath + File.separator + packageNameAsFolders + File.separator + "DebugActivity.java", processAndroidX(debugActivityContent));
+        File debugActivityFile = new File(packageSourceDirectory, "DebugActivity.java");
+        if (N.isDebugBuild) {
+            if (!debugActivityFile.exists()) {
+                String debugActivityContent = fileUtil.b(context, "debug" + File.separator + "DebugActivity.java");
+                debugActivityContent = PACKAGE_PLACEHOLDER_PATTERN.matcher(debugActivityContent).replaceAll(packageName);
+                fileUtil.b(debugActivityFile.getAbsolutePath(), processAndroidX(debugActivityContent));
+            }
+        } else if (debugActivityFile.exists()) {
+            FileUtil.deleteFile(debugActivityFile.getAbsolutePath());
         }
 
         String customApplicationClassName = new ProjectSettings(sc_id).getValue(
                 ProjectSettings.SETTING_APPLICATION_CLASS, ".SketchApplication");
-        boolean notUsingCustomApplicationClass = customApplicationClassName.equals(".SketchApplication");
-
-        if (!customApplicationClassName.startsWith(".")) {
-            customApplicationClassName = "." + customApplicationClassName;
-        }
+        boolean defaultApplicationClass = customApplicationClassName.equals(".SketchApplication");
+        if (!customApplicationClassName.startsWith(".")) customApplicationClassName = "." + customApplicationClassName;
 
         String fullCustomClassName = packageName + customApplicationClassName;
-
         int lastDot = fullCustomClassName.lastIndexOf('.');
         String customClassSimpleName = fullCustomClassName.substring(lastDot + 1);
         String customClassPackage = fullCustomClassName.substring(0, lastDot);
         String customClassPackageAsFolders = customClassPackage.replace('.', File.separatorChar);
-
-        File targetApplicationFile = new File(javaDir + File.separator +
-                customApplicationClassName.substring(1).replace('.', '/') + ".java");
+        File targetApplicationFile = new File(javaFilesPath + File.separator + customClassPackageAsFolders
+                + File.separator + customClassSimpleName + ".java");
+        File targetApplicationDirectory = targetApplicationFile.getParentFile();
+        if (targetApplicationDirectory != null && !targetApplicationDirectory.exists()
+                && !targetApplicationDirectory.mkdirs() && !targetApplicationDirectory.isDirectory()) {
+            Log.e("SketchwareBuilder", "Could not create generated Application source directory: " + targetApplicationDirectory);
+            return;
+        }
 
         if (!targetApplicationFile.exists()) {
             boolean applyMultiDex = projectSettings.getMinSdkVersion() < 21;
-            String sketchApplicationFileContent = fileUtil.b(
-                    context,
-                    "debug" + File.separator + "SketchApplication.java"
-            );
-            sketchApplicationFileContent = PACKAGE_PLACEHOLDER_PATTERN.matcher(sketchApplicationFileContent).replaceAll(packageName);
-
+            String applicationSource = fileUtil.b(context, "debug" + File.separator + "SketchApplication.java");
+            applicationSource = PACKAGE_PLACEHOLDER_PATTERN.matcher(applicationSource).replaceAll(packageName);
             if (applyMultiDex) {
-                sketchApplicationFileContent = sketchApplicationFileContent.replaceAll(
-                        "Application \\{", "androidx.multidex.MultiDexApplication {");
+                applicationSource = applicationSource.replace("import android.app.Application;", "import androidx.multidex.MultiDexApplication;")
+                        .replace("extends Application", "extends MultiDexApplication");
             }
-            if (logcatEnabled) {
-                sketchApplicationFileContent = sketchApplicationFileContent.replace(
-                                "super.onCreate();", "SketchLogger.startLogging();\n        super.onCreate();")
-                        .replace("Process.killProcess(Process.myPid());",
-                                "SketchLogger.broadcastLog(Log.getStackTraceString(throwable));\n" +
-                                        "                    Process.killProcess(Process.myPid());"
-                        );
+            if (!defaultApplicationClass) {
+                applicationSource = applicationSource.replace("public class SketchApplication", "public class " + customClassSimpleName)
+                        .replace("package " + packageName + ";", "package " + customClassPackage + ";");
+                if (N.isDebugBuild) {
+                    applicationSource = applicationSource.replace("import android.util.Log;",
+                            "import android.util.Log;\nimport " + packageName + ".DebugActivity;");
+                }
             }
             if (new Material3LibraryManager(sc_id).isDynamicColorsEnabled()) {
-                sketchApplicationFileContent = sketchApplicationFileContent.replace(
-                                "mApplicationContext = getApplicationContext();",
-                                "mApplicationContext = getApplicationContext();\n        DynamicColors.applyToActivitiesIfAvailable(this);")
-                        .replace("import android.util.Log;", "import android.util.Log;\nimport com.google.android.material.color.DynamicColors;");
+                String applicationImport = applyMultiDex
+                        ? "import androidx.multidex.MultiDexApplication;"
+                        : "import android.app.Application;";
+                applicationSource = applicationSource.replace(applicationImport,
+                                applicationImport + "\nimport com.google.android.material.color.DynamicColors;")
+                        .replace("applicationContext = getApplicationContext();",
+                                "applicationContext = getApplicationContext();\n        DynamicColors.applyToActivitiesIfAvailable(this);");
             }
-            if (!notUsingCustomApplicationClass) {
-                sketchApplicationFileContent = sketchApplicationFileContent.replaceAll(
-                        "public class SketchApplication", "public class " + customClassSimpleName);
-                sketchApplicationFileContent = sketchApplicationFileContent.replaceAll(
-                        "package " + packageName + ";", "package " + customClassPackage + ";");
-
-                String imports = "import android.util.Log;\nimport " + packageName + ".DebugActivity;";
-                if (logcatEnabled) {
-                    imports += "\nimport " + packageName + ".SketchLogger;";
+            if (logcatEnabled) {
+                applicationSource = applicationSource.replace("import android.util.Log;",
+                                "import android.util.Log;\nimport " + packageName + ".SketchLogger;")
+                        .replace("applicationContext = getApplicationContext();",
+                                "applicationContext = getApplicationContext();\n        SketchLogger.startLogging(this);")
+                        .replace("String stackTrace = Log.getStackTraceString(throwable);",
+                                "String stackTrace = Log.getStackTraceString(throwable);\n            SketchLogger.broadcastLog(stackTrace);");
+            }
+            if (!N.isDebugBuild) {
+                applicationSource = applicationSource.replaceAll("(?m)^\\s*import [^;]*DebugActivity;\\s*\\r?\\n", "")
+                        .replaceAll("(?s)\\s*Thread\\.setDefaultUncaughtExceptionHandler\\(.*?\\n\\s*\\}\\);", "");
+            }
+            fileUtil.b(targetApplicationFile.getAbsolutePath(), processAndroidX(applicationSource));
+        } else if (defaultApplicationClass) {
+            String applicationSource = FileUtil.readFile(targetApplicationFile.getAbsolutePath());
+            applicationSource = applicationSource.replaceAll("(?m)^\\s*import androidx\\.annotation\\.(?:NonNull|Nullable);\\s*\\r?\\n", "")
+                    .replace("@NonNull ", "")
+                    .replace("@Nullable ", "");
+            if (logcatEnabled) {
+                if (!applicationSource.contains("import " + packageName + ".SketchLogger;")) {
+                    applicationSource = applicationSource.replace("import android.util.Log;",
+                            "import android.util.Log;\nimport " + packageName + ".SketchLogger;");
                 }
-                sketchApplicationFileContent = sketchApplicationFileContent.replace(
-                        "import android.util.Log;", imports);
+                applicationSource = applicationSource.replace("SketchLogger.startLogging();", "");
+                if (!applicationSource.contains("SketchLogger.startLogging(this);")) {
+                    applicationSource = applicationSource.replace("super.onCreate();",
+                            "super.onCreate();\n        SketchLogger.startLogging(this);");
+                }
+                if (!applicationSource.contains("SketchLogger.broadcastLog(stackTrace);")) {
+                    applicationSource = applicationSource.replace("String stackTrace = Log.getStackTraceString(throwable);",
+                            "String stackTrace = Log.getStackTraceString(throwable);\n            SketchLogger.broadcastLog(stackTrace);");
+                }
+            } else {
+                applicationSource = applicationSource.replaceAll("(?m)^\\s*import [^;]*SketchLogger;\\s*\\r?\\n", "")
+                        .replaceAll("(?m)^\\s*SketchLogger\\.[^;]*;\\s*\\r?\\n", "");
             }
-
-            fileUtil.b(javaFilesPath + File.separator
-                    + customClassPackageAsFolders + File.separator
-                    + customClassSimpleName + ".java", processAndroidX(sketchApplicationFileContent));
+            if (!N.isDebugBuild) {
+                applicationSource = applicationSource.replaceAll("(?m)^\\s*import [^;]*DebugActivity;\\s*\\r?\\n", "")
+                        .replaceAll("(?s)\\s*Thread\\.setDefaultUncaughtExceptionHandler\\(.*?\\n\\s*\\}\\);", "");
+            }
+            fileUtil.b(targetApplicationFile.getAbsolutePath(), processAndroidX(applicationSource));
         }
 
-        if (logcatEnabled) {
-            File sketchLoggerFile = new File(javaDir, "SketchLogger.java");
-            if (!sketchLoggerFile.exists()) {
-                String sketchLoggerFileContent = fileUtil.b(
-                        context,
-                        "debug" + File.separator + "SketchLogger.java"
-                );
-
-                sketchLoggerFileContent = PACKAGE_PLACEHOLDER_PATTERN.matcher(sketchLoggerFileContent).replaceAll(packageName);
-                sketchLoggerFileContent = sketchLoggerFileContent.replace("<?class_name_package?>", customClassPackage);
-                sketchLoggerFileContent = sketchLoggerFileContent.replace("<?class_name?>", customClassSimpleName);
-
-                fileUtil.b(javaFilesPath + File.separator + packageNameAsFolders + File.separator + "SketchLogger.java",
-                        processAndroidX(sketchLoggerFileContent));
+        if (targetApplicationFile.isFile()) {
+            String applicationSource = FileUtil.readFile(targetApplicationFile.getAbsolutePath());
+            if (N.isDebugBuild) {
+                applicationSource = ensureJavaImport(applicationSource, "android.content.Intent");
+                applicationSource = ensureJavaImport(applicationSource, "android.os.Process");
+                applicationSource = ensureJavaImport(applicationSource, "android.util.Log");
+                if (!applicationSource.contains("import " + packageName + ".DebugActivity;")) {
+                    applicationSource = ensureJavaImport(applicationSource, packageName + ".DebugActivity");
+                }
+                if (!applicationSource.contains("DebugActivity.class")) {
+                    String handler = "\n        Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {\n"
+                            + "            String stackTrace = Log.getStackTraceString(throwable);\n"
+                            + "            Intent intent = new Intent(getApplicationContext(), DebugActivity.class);\n"
+                            + "            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);\n"
+                            + "            intent.putExtra(\"error\", stackTrace);\n"
+                            + "            startActivity(intent);\n"
+                            + "            Process.killProcess(Process.myPid());\n"
+                            + "            System.exit(1);\n"
+                            + "        });\n";
+                    if (applicationSource.contains("applicationContext = getApplicationContext();")) {
+                        applicationSource = applicationSource.replace("applicationContext = getApplicationContext();",
+                                "applicationContext = getApplicationContext();" + handler);
+                    } else if (applicationSource.contains("super.onCreate();")) {
+                        applicationSource = applicationSource.replace("super.onCreate();", "super.onCreate();" + handler);
+                    }
+                }
+                if (logcatEnabled) {
+                    if (!applicationSource.contains("import " + packageName + ".SketchLogger;")) {
+                        applicationSource = applicationSource.replace("import android.util.Log;",
+                                "import android.util.Log;\nimport " + packageName + ".SketchLogger;");
+                    }
+                    if (!applicationSource.contains("SketchLogger.startLogging(this);")) {
+                        applicationSource = applicationSource.replace("applicationContext = getApplicationContext();",
+                                "applicationContext = getApplicationContext();\n        SketchLogger.startLogging(this);");
+                    }
+                    if (!applicationSource.contains("SketchLogger.broadcastLog(stackTrace);")) {
+                        applicationSource = applicationSource.replace("String stackTrace = Log.getStackTraceString(throwable);",
+                                "String stackTrace = Log.getStackTraceString(throwable);\n            SketchLogger.broadcastLog(stackTrace);");
+                    }
+                }
+            } else {
+                applicationSource = applicationSource.replaceAll("(?m)^\\s*import [^;]*DebugActivity;\\s*\\r?\\n", "")
+                        .replaceAll("(?m)^\\s*import [^;]*SketchLogger;\\s*\\r?\\n", "")
+                        .replaceAll("(?m)^\\s*SketchLogger\\.[^;]*;\\s*\\r?\\n", "")
+                        .replaceAll("(?s)\\s*Thread\\.setDefaultUncaughtExceptionHandler\\(.*?\\n\\s*\\}\\);", "");
             }
+            fileUtil.b(targetApplicationFile.getAbsolutePath(), processAndroidX(applicationSource));
+        }
+
+        File sketchLoggerFile = new File(javaFilesPath + File.separator + packageNameAsFolders + File.separator + "SketchLogger.java");
+        if (logcatEnabled) {
+            String loggerSource = fileUtil.b(context, "debug" + File.separator + "SketchLogger.java");
+            loggerSource = PACKAGE_PLACEHOLDER_PATTERN.matcher(loggerSource).replaceAll(packageName);
+            fileUtil.b(sketchLoggerFile.getAbsolutePath(), processAndroidX(loggerSource));
+        } else if (sketchLoggerFile.exists()) {
+            FileUtil.deleteFile(sketchLoggerFile.getAbsolutePath());
+        }
+
+        generateBuildConfig(packageSourceDirectory);
+    }
+
+    private void generateBuildConfig(File packageSourceDirectory) {
+        File outputFile = new File(packageSourceDirectory, "BuildConfig.java");
+        if (hasUserBuildConfigSource()) {
+            if (outputFile.isFile() && isNeoGeneratedBuildConfig(outputFile) && !outputFile.delete()) {
+                Log.w("SketchwareBuilder", "Could not remove Neo's generated BuildConfig because the project provides its own Java or Kotlin class.");
+            }
+            Log.i("SketchwareBuilder", "Using the project-authored BuildConfig class; generated BuildConfig is disabled.");
+            return;
+        }
+        if (outputFile.exists() && !isNeoGeneratedBuildConfig(outputFile)) {
+            Log.i("SketchwareBuilder", "Preserving the project-authored BuildConfig class.");
+            return;
+        }
+        if (!isBuildConfigFeatureEnabled()) {
+            if (outputFile.isFile() && isNeoGeneratedBuildConfig(outputFile) && !outputFile.delete()) {
+                Log.w("SketchwareBuilder", "Could not remove the generated BuildConfig while buildFeatures.buildConfig is disabled.");
+            }
+            Log.i("SketchwareBuilder", "buildFeatures.buildConfig is disabled; no generated BuildConfig class will be added.");
+            return;
+        }
+
+        int parsedVersionCode;
+        try {
+            parsedVersionCode = Integer.parseInt(versionCode);
+        } catch (NumberFormatException exception) {
+            parsedVersionCode = 0;
+        }
+        String buildType = N.isDebugBuild ? "debug" : "release";
+        String source = "package " + packageName + ";\n\n"
+                + "public final class BuildConfig {\n"
+                + "    public static final boolean DEBUG = " + N.isDebugBuild + ";\n"
+                + "    public static final boolean IS_DEBUG_MODE = " + N.isDebugBuild + ";\n"
+                + "    public static final String APPLICATION_ID = \"" + escapeJavaString(packageName) + "\";\n"
+                + "    public static final String BUILD_TYPE = \"" + buildType + "\";\n"
+                + "    public static final String FLAVOR = \"\";\n"
+                + "    public static final int VERSION_CODE = " + parsedVersionCode + ";\n"
+                + "    public static final String VERSION_NAME = \"" + escapeJavaString(versionName) + "\";\n\n"
+                + "    private BuildConfig() { }\n"
+                + "}\n";
+        String markedSource = BUILD_CONFIG_GENERATED_MARKER + hashBuildConfigSource(source) + "\n" + source;
+        fileUtil.b(outputFile.getAbsolutePath(), markedSource);
+    }
+
+    private boolean isBuildConfigFeatureEnabled() {
+        File appGradleFile = new File(projectMyscPath + "app" + File.separator + "build.gradle");
+        if (!appGradleFile.isFile()) return true;
+        try {
+            return new GradleParser().parseFile(appGradleFile, appGradleFile.getParentFile()).buildConfigEnabled;
+        } catch (Exception exception) {
+            Log.w("SketchwareBuilder", "Could not read buildFeatures.buildConfig; preserving the safe default.", exception);
+            return true;
         }
     }
 
+    private static String escapeJavaString(String value) {
+        if (value == null) return "";
+        return value.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\r", "\\r")
+                .replace("\n", "\\n");
+    }
+
+    private String ensureJavaImport(String source, String importName) {
+        String declaration = "import " + importName + ";";
+        if (source.contains(declaration)) return source;
+        int packageStart = source.indexOf("package ");
+        if (packageStart >= 0) {
+            int packageEnd = source.indexOf(';', packageStart);
+            if (packageEnd >= 0) {
+                return source.substring(0, packageEnd + 1) + "\n" + declaration
+                        + source.substring(packageEnd + 1);
+            }
+        }
+        return declaration + "\n" + source;
+    }
+
     public void a(String fileName, String fileContent) {
+        if (fileName == null || fileName.trim().isEmpty()) {
+            Log.e("SketchwareBuilder", "Skipping generated output with an empty file name.");
+            return;
+        }
+        fileName = fileName.trim();
         fileContent = processAndroidX(fileContent);
-        if (fileName.endsWith("java")) {
-            fileUtil.b(javaFilesPath + File.separator + packageNameAsFolders + File.separator + fileName, fileContent);
+        if (fileName.endsWith(".java") && fileName.matches("[A-Za-z_$][A-Za-z0-9_$]*\\.java")) {
+            String targetPackage = packageName;
+            java.util.regex.Matcher packageMatcher = java.util.regex.Pattern
+                    .compile("(?m)^\\s*package\\s+([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)\\s*;")
+                    .matcher(fileContent == null ? "" : fileContent);
+            if (packageMatcher.find()) targetPackage = packageMatcher.group(1);
+            String targetPackagePath = targetPackage.replace(".", File.separator);
+            fileUtil.b(javaFilesPath + File.separator + targetPackagePath + File.separator + fileName, fileContent);
         } else if (fileName.equals("AndroidManifest.xml")) {
             fileUtil.b(androidManifestPath, fileContent);
         } else if (fileName.equals("colors.xml") || fileName.equals("styles.xml") || fileName.equals("strings.xml")) {
             fileUtil.b(resDirectoryPath + File.separator + "values" + File.separator + fileName, fileContent);
         } else if (fileName.equals("provider_paths.xml")) {
             fileUtil.b(resDirectoryPath + File.separator + "xml" + File.separator + fileName, fileContent);
+        } else if (fileName.matches("[A-Za-z0-9_][A-Za-z0-9_.-]*\\.xml")) {
+            try {
+                File layoutDirectory = new File(layoutFilesPath).getCanonicalFile();
+                File outputFile = new File(layoutDirectory, fileName).getCanonicalFile();
+                if (outputFile.getParentFile() == null
+                        || !outputFile.getParentFile().equals(layoutDirectory)
+                        || outputFile.isDirectory()) {
+                    Log.e("SketchwareBuilder", "Skipping unsafe generated layout output: " + fileName);
+                    return;
+                }
+                fileUtil.b(outputFile.getAbsolutePath(), fileContent);
+            } catch (IOException error) {
+                throw new IllegalStateException("Could not resolve generated layout output: " + fileName, error);
+            }
         } else {
-            fileUtil.b(layoutFilesPath + File.separator + fileName, fileContent);
+            Log.e("SketchwareBuilder", "Skipping generated output with an unsupported name: " + fileName);
         }
     }
 

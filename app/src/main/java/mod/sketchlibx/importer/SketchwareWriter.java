@@ -79,8 +79,8 @@ public class SketchwareWriter {
         public int    versionCode  = 1;
         public String versionName  = "1.0";
         public int    minSdk       = 21;
-        public int    targetSdk    = 34;
-        public int    compileSdk   = 34;
+        public int    targetSdk    = 36;
+        public int    compileSdk   = 36;
         public boolean hasKotlin   = false;
         public boolean viewBindingEnabled = false;
         public boolean customJavaEnabled = false;

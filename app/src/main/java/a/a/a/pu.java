@@ -139,8 +139,10 @@ public class pu extends qA {
                 editedImage = result.getData().getParcelableExtra("image");
             }
             kC.z();
+            String originalName = result.getData().getStringExtra("original_name");
+            if (originalName == null || originalName.isEmpty()) originalName = editedImage.resName;
             for (ProjectResourceBean image : images) {
-                if (image.resName.equals(editedImage.resName)) {
+                if (image.resName.equals(originalName)) {
                     image.copy(editedImage);
                     adapter.notifyItemChanged(images.indexOf(image));
                     break;
@@ -558,20 +560,22 @@ public class pu extends qA {
                 super(binding.getRoot());
                 this.binding = binding;
 
-                binding.img.setOnClickListener(v -> {
+                binding.layoutItem.setOnClickListener(v -> {
+                    int position = getBindingAdapterPosition();
+                    if (position == RecyclerView.NO_POSITION) return;
                     if (!isSelecting) {
-                        if (!(images.get(getLayoutPosition()).resFullName.endsWith(".svg") ||
-                                images.get(getLayoutPosition()).resFullName.endsWith(".xml"))) {
-                            showImageDetailsDialog(images.get(getLayoutPosition()));
+                        ProjectResourceBean image = images.get(position);
+                        if (!(image.resFullName.endsWith(".svg") || image.resFullName.endsWith(".xml"))) {
+                            showImageDetailsDialog(image);
                         }
                     } else {
                         binding.chkSelect.setChecked(!binding.chkSelect.isChecked());
-                        images.get(getLayoutPosition()).isSelected = binding.chkSelect.isChecked();
-                        notifyItemChanged(getLayoutPosition());
+                        images.get(position).isSelected = binding.chkSelect.isChecked();
+                        notifyItemChanged(position);
                     }
                 });
 
-                binding.img.setOnLongClickListener(v -> {
+                binding.layoutItem.setOnLongClickListener(v -> {
                     a(true);
                     binding.chkSelect.setChecked(!binding.chkSelect.isChecked());
                     images.get(getLayoutPosition()).isSelected = binding.chkSelect.isChecked();

@@ -4,6 +4,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 
+import android.content.Context;
+import java.util.Collections;
+import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -13,6 +16,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import neo.sketchware.ai.AiHttpUtil;
+import neo.sketchware.ai.AiImageAttachment;
+import neo.sketchware.ai.AiImagePayloads;
 import neo.sketchware.ai.AiModelConfig;
 import neo.sketchware.ai.AiProvider;
 import neo.sketchware.ai.AiResponseCallback;
@@ -28,7 +33,21 @@ public class GrokProvider implements AiProvider {
     @Override public boolean requiresCustomEndpoint() { return false; }
     @Override public boolean requiresApiKey() { return true; }
 
-    @Override public void sendRequest(AiModelConfig config, String systemPrompt, String userPrompt, AiResponseCallback callback) {
+    @Override public boolean supportsImages() { return true; }
+
+    @Override
+    public void sendRequest(Context context, AiModelConfig config, String systemPrompt, String userPrompt,
+                            List<AiImageAttachment> images, AiResponseCallback callback) {
+        send(config, systemPrompt, userPrompt, images, callback);
+    }
+
+    @Override
+    public void sendRequest(AiModelConfig config, String systemPrompt, String userPrompt, AiResponseCallback callback) {
+        send(config, systemPrompt, userPrompt, Collections.emptyList(), callback);
+    }
+
+    private void send(AiModelConfig config, String systemPrompt, String userPrompt,
+                      List<AiImageAttachment> images, AiResponseCallback callback) {
         EXECUTOR.execute(() -> {
             try {
                 if (config == null) throw new IllegalArgumentException("No Grok agent selected.");
@@ -38,7 +57,7 @@ public class GrokProvider implements AiProvider {
                 body.put("model", config.modelName.trim());
                 JSONArray messages = new JSONArray();
                 JSONObject system = new JSONObject(); system.put("role", "system"); system.put("content", systemPrompt); messages.put(system);
-                JSONObject user = new JSONObject(); user.put("role", "user"); user.put("content", userPrompt); messages.put(user);
+                JSONObject user = new JSONObject(); user.put("role", "user"); user.put("content", AiImagePayloads.chatCompletionContent(userPrompt, images)); messages.put(user);
                 body.put("messages", messages);
                 body.put("temperature", Math.max(0.0, Math.min(2.0, config.temperature)));
                 if (config.maxTokens > 0) body.put("max_tokens", Math.max(128, Math.min(config.maxTokens, 32768)));

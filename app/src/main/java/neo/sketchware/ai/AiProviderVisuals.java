@@ -22,7 +22,8 @@ public final class AiProviderVisuals {
             case "deepseek": return R.drawable.ic_mtrl_deepseek;
             case "nvidia": return R.drawable.ic_mtrl_nvidia;
             case "grok": return R.drawable.ic_mtrl_grok;
-            case "local": return R.drawable.ic_mtrl_local;
+            case "local":
+            case "on_device": return R.drawable.ic_mtrl_local;
             case "custom": return R.drawable.ic_mtrl_cloud;
             default: return R.drawable.ic_mtrl_ai;
         }
@@ -37,7 +38,8 @@ public final class AiProviderVisuals {
             case "deepseek": return Color.rgb(77, 107, 254);
             case "nvidia": return Color.rgb(118, 185, 0);
             case "grok": return Color.rgb(35, 35, 35);
-            case "local": return ThemeUtils.getColor(context, R.attr.colorSecondary);
+            case "local":
+            case "on_device": return ThemeUtils.getColor(context, R.attr.colorSecondary);
             case "custom": return ThemeUtils.getColor(context, R.attr.colorTertiary);
             default: return ThemeUtils.getColor(context, R.attr.colorPrimary);
         }
@@ -69,7 +71,7 @@ public final class AiProviderVisuals {
                 (provider.getDefaultEndpoint() == null || provider.getDefaultEndpoint().trim().isEmpty())) {
             return "Needs setup · endpoint";
         }
-        if (provider.isLocal() && endpointMissing) return "Runtime needed · LOCAL";
+        if (provider.isLocal() && endpointMissing && !provider.requiresLocalModelSelection()) return "Runtime needed · LOCAL";
         if (provider.requiresApiKey() && (config.apiKey == null || config.apiKey.trim().isEmpty())) {
             return "Needs setup · API key";
         }

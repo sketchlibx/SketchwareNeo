@@ -8,7 +8,6 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -37,6 +36,7 @@ public class Fw extends qA {
     private String sc_id;
     private String isAppCompatUsed = "N";
     private ArrayList<ProjectFileBean> activitiesFiles;
+    private boolean fragmentsPage;
 
     public final String a(int beanType, String xmlName) {
         String baseName = wq.b(beanType);
@@ -72,6 +72,15 @@ public class Fw extends qA {
         }
     }
 
+    private boolean isFragment(ProjectFileBean bean) {
+        if (bean == null) return false;
+        if (bean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_FRAGMENT
+                || bean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_SHEET
+                || bean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_DIALOG_FRAGMENT) return true;
+        String name = bean.fileName == null ? "" : bean.fileName;
+        return name.endsWith("_fragment") || name.endsWith("_dialog_fragment") || name.endsWith("_bottomdialog_fragment");
+    }
+
     public final ArrayList<ViewBean> a(String var1) {
         return rq.f(var1);
     }
@@ -83,7 +92,7 @@ public class Fw extends qA {
 
     public void a(boolean var1) {
         k = var1;
-        e();
+        if (!var1) e();
         projectFilesAdapter.notifyDataSetChanged();
     }
 
@@ -92,6 +101,14 @@ public class Fw extends qA {
         newProjectFile.keyboardSetting = projectFileBean.keyboardSetting;
         newProjectFile.orientation = projectFileBean.orientation;
         newProjectFile.options = projectFileBean.options;
+        newProjectFile.showWhenLocked = projectFileBean.showWhenLocked;
+        newProjectFile.turnScreenOn = projectFileBean.turnScreenOn;
+        newProjectFile.excludeFromRecents = projectFileBean.excludeFromRecents;
+        newProjectFile.noHistory = projectFileBean.noHistory;
+        newProjectFile.supportsPictureInPicture = projectFileBean.supportsPictureInPicture;
+        newProjectFile.disableHardwareAcceleration = projectFileBean.disableHardwareAcceleration;
+        newProjectFile.handleConfigChanges = projectFileBean.handleConfigChanges;
+        newProjectFile.edgeToEdge = projectFileBean.edgeToEdge;
 
         String drawerName = ProjectFileBean.getDrawerName(newProjectFile.fileName);
         if (projectFileBean.hasActivityOption(ProjectFileBean.OPTION_ACTIVITY_DRAWER)) {
@@ -130,20 +147,24 @@ public class Fw extends qA {
     public void d() {
         sc_id = getActivity().getIntent().getStringExtra("sc_id");
         isAppCompatUsed = getActivity().getIntent().getStringExtra("compatUseYn");
+        fragmentsPage = getArguments() != null && getArguments().getBoolean("show_fragments", false);
         ArrayList<ProjectFileBean> projectFiles = jC.b(sc_id).b();
+        boolean hasMainActivity = false;
         if (projectFiles != null) {
-            boolean isMainActivityFile = false;
             for (ProjectFileBean projectFileBean : projectFiles) {
-                if (projectFileBean.fileName.equals("main")) {
+                if (projectFileBean == null || projectFileBean.fileName == null) continue;
+                boolean fragment = isFragment(projectFileBean);
+                if (fragment != fragmentsPage) continue;
+                if (!fragment && "main".equals(projectFileBean.fileName)) {
                     activitiesFiles.add(0, projectFileBean);
-                    isMainActivityFile = true;
+                    hasMainActivity = true;
                 } else {
                     activitiesFiles.add(projectFileBean);
                 }
             }
-            if (!isMainActivityFile) {
-                activitiesFiles.add(0, new ProjectFileBean(0, "main"));
-            }
+        }
+        if (!fragmentsPage && !hasMainActivity) {
+            activitiesFiles.add(0, new ProjectFileBean(ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY, "main"));
         }
     }
 
@@ -159,6 +180,10 @@ public class Fw extends qA {
             i--;
             if (i >= 0) {
                 ProjectFileBean projectFileBean = activitiesFiles.get(i);
+                if (projectFileBean.isSelected && !fragmentsPage && "main".equals(projectFileBean.fileName)) {
+                    projectFileBean.isSelected = false;
+                    continue;
+                }
                 if (projectFileBean.isSelected) {
                     activitiesFiles.remove(i);
                     if (projectFileBean.hasActivityOption(ProjectFileBean.OPTION_ACTIVITY_DRAWER)) {
@@ -233,6 +258,7 @@ public class Fw extends qA {
     public void onSaveInstanceState(Bundle newState) {
         newState.putString("sc_id", sc_id);
         newState.putString("compatUseYn", isAppCompatUsed);
+        newState.putBoolean("show_fragments", fragmentsPage);
         newState.putParcelableArrayList("activities", activitiesFiles);
         super.onSaveInstanceState(newState);
     }
@@ -267,14 +293,18 @@ public class Fw extends qA {
         public void onBindViewHolder(@NonNull ViewHolder viewHolder, int position) {
             ProjectFileBean projectFileBean = activitiesFiles.get(position);
 
-            // Displaying selection state
             viewHolder.binding.chkSelect.setChecked(projectFileBean.isSelected);
-            viewHolder.binding.chkSelect.setVisibility(position == 0 ? View.GONE : k ? View.VISIBLE : View.GONE);
+            viewHolder.binding.chkSelect.setVisibility(k ? View.VISIBLE : View.GONE);
             viewHolder.binding.imgActivity.setVisibility(k && position != 0 ? View.GONE : View.VISIBLE);
 
             viewHolder.binding.imgActivity.setImageResource(getImageResByOptions(projectFileBean.options));
             viewHolder.binding.tvScreenName.setText(projectFileBean.getXmlName());
-            viewHolder.binding.tvActivityName.setText(projectFileBean.getJavaName());
+            String detail = projectFileBean.getJavaName();
+            if (detail.isEmpty()) {
+                detail = projectFileBean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_SHEET ? "Bottom Sheet DialogFragment"
+                        : projectFileBean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_DIALOG_FRAGMENT ? "DialogFragment" : "Fragment";
+            }
+            viewHolder.binding.tvActivityName.setText(detail);
         }
 
         @Override
@@ -299,19 +329,19 @@ public class Fw extends qA {
 
                 binding.viewItem.setOnClickListener(view -> {
                     if (!mB.a()) {
-                        layoutPosition = getLayoutPosition();
+                        layoutPosition = getBindingAdapterPosition();
+                        if (layoutPosition == RecyclerView.NO_POSITION) return;
                         ProjectFileBean projectFileBean = activitiesFiles.get(layoutPosition);
 
                         if (k) {
-                            if (layoutPosition != 0) {
-                                projectFileBean.isSelected = !projectFileBean.isSelected;
-                                binding.chkSelect.setChecked(projectFileBean.isSelected);
-                                notifyItemChanged(layoutPosition);
-                            }
+                            projectFileBean.isSelected = !projectFileBean.isSelected;
+                            binding.chkSelect.setChecked(projectFileBean.isSelected);
+                            notifyItemChanged(layoutPosition);
+                            ((ManageViewActivity) requireActivity()).refreshTabTitles();
                         } else {
                             Intent intent = new Intent(getContext(), AddViewActivity.class);
                              intent.putExtra("project_file", projectFileBean);
-                             intent.putExtra("request_code", REQUEST_CODE_ADD_VIEW_ACTIVITY);
+                            intent.putExtra("request_code", REQUEST_CODE_ADD_VIEW_ACTIVITY);
                             intent.putExtra("sc_id", sc_id);
                             ArrayList<String> editableScreenNames = new ArrayList<>();
                             ArrayList<ProjectFileBean> existingActivities = jC.b(sc_id).b();
@@ -327,22 +357,20 @@ public class Fw extends qA {
                                 }
                             }
                             intent.putStringArrayListExtra("screen_names", editableScreenNames);
-                             startActivityForResult(intent, REQUEST_CODE_ADD_VIEW_ACTIVITY);
+                            startActivityForResult(intent, REQUEST_CODE_ADD_VIEW_ACTIVITY);
                         }
                     }
                 });
 
                 binding.viewItem.setOnLongClickListener(view -> {
-                    if (getLayoutPosition() == 0) {
-                        Toast.makeText(getContext(), "Main activity cannot be deleted", Toast.LENGTH_SHORT).show();
-                        return true;
-                    }
+                    layoutPosition = getBindingAdapterPosition();
+                    if (layoutPosition == RecyclerView.NO_POSITION) return true;
                     ((ManageViewActivity) getActivity()).a(true);
-                    layoutPosition = getLayoutPosition();
                     ProjectFileBean projectFileBean = activitiesFiles.get(layoutPosition);
                     projectFileBean.isSelected = !projectFileBean.isSelected;
                     binding.chkSelect.setChecked(projectFileBean.isSelected);
                     notifyItemChanged(layoutPosition);
+                    ((ManageViewActivity) requireActivity()).refreshTabTitles();
                     return true;
                 });
 

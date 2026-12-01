@@ -44,6 +44,11 @@ public class InbuiltNdkManager {
     }
 
     public static File getInstalledNdkDir(Context context) {
+        String selected = context.getSharedPreferences("native_toolchain_prefs", Context.MODE_PRIVATE).getString("selected_ndk", "");
+        if (!selected.isEmpty()) {
+            File chosen = new File(new File(context.getFilesDir(), "ndk"), selected);
+            if (new File(chosen, "build/cmake/android.toolchain.cmake").exists()) return chosen;
+        }
         File[] versions = new File(context.getFilesDir(), "ndk").listFiles(File::isDirectory);
         if (versions == null) return null;
         for (File version : versions) {

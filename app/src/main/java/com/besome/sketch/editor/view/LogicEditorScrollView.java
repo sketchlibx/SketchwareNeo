@@ -17,6 +17,7 @@ public class LogicEditorScrollView extends FrameLayout {
     private int scaledTouchSlop = 0;
     private boolean isDragged = false;
     private boolean scrollEnabled = true;
+    private boolean horizontalScrollEnabled = true;
     private float lastPosX = -1;
     private float lastPosY = -1;
     private ValueAnimator scrollAnimator;
@@ -54,6 +55,17 @@ public class LogicEditorScrollView extends FrameLayout {
         scrollEnabled = z;
     }
 
+    public void setHorizontalScrollEnabled(boolean enabled) {
+        horizontalScrollEnabled = enabled;
+        if (!enabled) scrollTo(0, getScrollY());
+    }
+
+
+    @Override
+    public void scrollTo(int x, int y) {
+        super.scrollTo(horizontalScrollEnabled ? x : 0, y);
+    }
+
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
         if (!scrollEnabled) {
@@ -77,7 +89,11 @@ public class LogicEditorScrollView extends FrameLayout {
         } else if (action == MotionEvent.ACTION_MOVE) {
             int abs = (int) Math.abs(offsetX - x);
             int abs2 = (int) Math.abs(offsetY - y);
-            if (abs > scaledTouchSlop || abs2 > scaledTouchSlop) {
+            // When horizontal navigation is disabled, do not intercept a horizontal
+            // gesture. Only genuine vertical movement should take over the editor.
+            if (horizontalScrollEnabled) {
+                if (abs > scaledTouchSlop || abs2 > scaledTouchSlop) isDragged = true;
+            } else if (abs2 > scaledTouchSlop && abs2 >= abs) {
                 isDragged = true;
             }
         }
@@ -109,7 +125,7 @@ public class LogicEditorScrollView extends FrameLayout {
             if (lastPosY < 0.0f) {
                 lastPosY = y;
             }
-            int i2 = (int) (lastPosX - x);
+            int i2 = horizontalScrollEnabled ? (int) (lastPosX - x) : 0;
             int i3 = (int) (lastPosY - y);
             lastPosX = x;
             lastPosY = y;
@@ -151,7 +167,8 @@ public class LogicEditorScrollView extends FrameLayout {
         }
 
         View child = getChildAt(0);
-        int maxX = Math.max(0, child.getRight() - getWidth() + getPaddingRight());
+        int maxX = horizontalScrollEnabled
+                ? Math.max(0, child.getRight() - getWidth() + getPaddingRight()) : 0;
         int maxY = Math.max(0, child.getBottom() - getHeight() + getPaddingBottom());
         int startX = getScrollX();
         int startY = getScrollY();
@@ -204,9 +221,9 @@ public class LogicEditorScrollView extends FrameLayout {
             return false;
         }
         View firstView = getChildAt(0);
-        int width = firstView.getWidth();
-        int height = firstView.getHeight();
-        if (getWidth() < getPaddingLeft() + width + getPaddingRight()) return true;
-        return getHeight() < getPaddingTop() + height + getPaddingBottom();
+        boolean canScrollHorizontally = horizontalScrollEnabled
+                && getWidth() < getPaddingLeft() + firstView.getWidth() + getPaddingRight();
+        boolean canScrollVertically = getHeight() < getPaddingTop() + firstView.getHeight() + getPaddingBottom();
+        return canScrollHorizontally || canScrollVertically;
     }
 }

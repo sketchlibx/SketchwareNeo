@@ -8,6 +8,7 @@
     <item name="item_image_manager" type="id" />
     <item name="item_sound_manager" type="id" />
     <item name="item_font_manager" type="id" />
+    <item name="item_lottie_manager" type="id" />
     <item name="item_java_manager" type="id" />
     <item name="item_cpp_manager" type="id" />
     <item name="item_resource_manager" type="id" />
@@ -23,5 +24,6 @@
     <item name="item_show_src" type="id" />
     <item name="item_xml_command_manager" type="id" />
     <item name="item_logcat_reader" type="id" />
+    <item name="build_tools_reveal_tag" type="id" /> 
     <item name="item_collection_manager" type="id" />
 </resources>

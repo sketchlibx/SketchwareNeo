@@ -19,9 +19,8 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
-import com.google.android.material.textfield.TextInputEditText;
-import com.google.android.material.textfield.TextInputLayout;
 import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.textfield.TextInputEditText;
 
 import org.json.JSONObject;
 
@@ -95,10 +94,8 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
         });
         findViewById(R.id.marketplace_sort).setOnClickListener(this::showSortMenu);
         stateAction.setOnClickListener(v -> runDefaultStateAction());
-        View importPlugin = findViewById(R.id.marketplace_import_plugin);
+        View importPlugin = findViewById(R.id.marketplace_import_fab);
         if (importPlugin != null) importPlugin.setOnClickListener(v -> openPluginPicker());
-        View viewInstalled = findViewById(R.id.marketplace_view_installed);
-        if (viewInstalled != null) viewInstalled.setOnClickListener(v -> startActivity(new Intent(this, InstalledPluginsActivity.class)));
         loadCatalog();
     }
 
@@ -114,20 +111,12 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
             loadCatalog();
             return true;
         }
-        if (item.getItemId() == R.id.action_marketplace_source) {
-            showCatalogSourceDialog();
-            return true;
-        }
         return super.onOptionsItemSelected(item);
     }
 
     private void loadCatalog() {
         if (loading || installing) return;
-        String url = PluginMarketplaceRepository.getCatalogUrl(this);
-        if (url.isBlank()) {
-            showState("Marketplace not configured", "No official plugin catalog is bundled with this source. Add a trusted HTTPS catalog URL to browse available extensions.", "Configure catalog", false);
-            return;
-        }
+        String url = PluginMarketplaceRepository.DEFAULT_CATALOG_URL;
         loading = true;
         int requestId = ++catalogRequestId;
         showState("Loading catalog…", "Fetching and validating catalog metadata.", "", true);
@@ -187,10 +176,27 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
             chip.setId(View.generateViewId());
             chip.setOnClickListener(v -> {
                 activeCategory = name;
+                updateCategoryChipStyles();
                 applyFilter();
             });
             categories.addView(chip);
             chip.setChecked(name.equalsIgnoreCase(activeCategory));
+        }
+        updateCategoryChipStyles();
+    }
+
+    private void updateCategoryChipStyles() {
+        int selectedBackground = com.google.android.material.color.MaterialColors.getColor(categories, R.attr.colorSecondaryContainer);
+        int selectedText = com.google.android.material.color.MaterialColors.getColor(categories, R.attr.colorOnSecondaryContainer);
+        int idleBackground = com.google.android.material.color.MaterialColors.getColor(categories, R.attr.colorSurfaceContainerHigh);
+        int idleText = com.google.android.material.color.MaterialColors.getColor(categories, R.attr.colorOnSurfaceVariant);
+        for (int i = 0; i < categories.getChildCount(); i++) {
+            View child = categories.getChildAt(i);
+            if (child instanceof Chip) {
+                Chip chip = (Chip) child;
+                chip.setChipBackgroundColor(android.content.res.ColorStateList.valueOf(chip.isChecked() ? selectedBackground : idleBackground));
+                chip.setTextColor(chip.isChecked() ? selectedText : idleText);
+            }
         }
     }
 
@@ -256,53 +262,7 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
     }
 
     private void runDefaultStateAction() {
-        if (PluginMarketplaceRepository.getCatalogUrl(this).isBlank()) showCatalogSourceDialog();
-        else loadCatalog();
-    }
-
-    private void showCatalogSourceDialog() {
-        TextInputLayout inputLayout = new TextInputLayout(this);
-        inputLayout.setHint("HTTPS catalog JSON URL");
-        inputLayout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
-        TextInputEditText input = new TextInputEditText(inputLayout.getContext());
-        input.setSingleLine(true);
-        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        input.setText(PluginMarketplaceRepository.getCatalogUrl(this));
-        inputLayout.addView(input);
-        int horizontal = (int) (24 * getResources().getDisplayMetrics().density);
-        android.widget.FrameLayout wrap = new android.widget.FrameLayout(this);
-        wrap.setPadding(horizontal, 8, horizontal, 0);
-        wrap.addView(inputLayout);
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("Plugin catalog source")
-                .setMessage("Use only a catalog you trust. The catalog must follow the schema documented in docs/plugin-system.md, and every downloadable archive must use HTTPS with a published SHA-256 digest.")
-                .setView(wrap)
-                .setPositiveButton("Save and load", (d, w) -> {
-                    String value = input.getText() == null ? "" : input.getText().toString().trim();
-                    try {
-                        PluginMarketplaceRepository.setCatalogUrl(this, value);
-                        catalogRequestId++;
-                        catalogItems.clear();
-                        adapter.setItems(catalogItems);
-                        activeCategory = "All";
-                        if (!installing) {
-                            loading = false;
-                            loadCatalog();
-                        }
-                    } catch (Exception e) {
-                        new MaterialAlertDialogBuilder(this).setTitle("Invalid catalog URL").setMessage(readableError(e)).setPositiveButton("OK", null).show();
-                    }
-                })
-                .setNeutralButton("Clear", (d, w) -> {
-                    PluginMarketplaceRepository.setCatalogUrl(this, "");
-                    catalogRequestId++;
-                    if (!installing) loading = false;
-                    catalogItems.clear();
-                    adapter.setItems(catalogItems);
-                    showState("Marketplace not configured", "Add a trusted HTTPS catalog URL to browse available extensions.", "Configure catalog", false);
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        loadCatalog();
     }
 
     @Override
@@ -367,7 +327,7 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
     }
 
     private void reloadCatalogAfterInstall() {
-        String url = PluginMarketplaceRepository.getCatalogUrl(this);
+        String url = PluginMarketplaceRepository.DEFAULT_CATALOG_URL;
         int requestId = ++catalogRequestId;
         executor.execute(() -> {
             try {

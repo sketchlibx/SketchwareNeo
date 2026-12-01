@@ -22,23 +22,22 @@ import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.ThemeUtils;
 
 public class AiModelAdapter extends RecyclerView.Adapter<AiModelAdapter.ViewHolder> {
-    
+
     public interface Listener {
         void onEditClicked(AiModelConfig config);
         void onDeleteClicked(AiModelConfig config);
         void onDuplicateClicked(AiModelConfig config);
         void onItemClicked(AiModelConfig config);
-        default void onChatClicked(AiModelConfig config) {}
     }
-    
+
     private final List<AiModelConfig> items = new ArrayList<>();
     private String activeId;
     private final Listener listener;
-    
+
     public AiModelAdapter(Listener listener) {
         this.listener = listener;
     }
-    
+
     public void submitList(List<AiModelConfig> newItems, String activeConfigId) {
         items.clear();
         if (newItems != null) {
@@ -47,73 +46,69 @@ public class AiModelAdapter extends RecyclerView.Adapter<AiModelAdapter.ViewHold
         activeId = activeConfigId;
         notifyDataSetChanged();
     }
-    
+
     @NonNull
     @Override
     public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         return new ViewHolder(LayoutInflater.from(parent.getContext()).inflate(R.layout.item_ai_model, parent, false));
     }
-    
+
     @Override
     public void onBindViewHolder(@NonNull ViewHolder h, int position) {
         AiModelConfig c = items.get(position);
         AiProvider p = AiProviderRegistry.get(c.providerId);
-        
+
         h.textModelName.setText(c.displayName);
         h.textModelProvider.setText((p != null ? p.getProviderName() : c.providerId) + " • " + c.modelName);
-        
+
         boolean isActive = c.id.equals(activeId);
         h.textActiveBadge.setVisibility(isActive ? View.VISIBLE : View.GONE);
-        
+
         h.cardModel.setStrokeColor(ColorStateList.valueOf(ThemeUtils.getColor(h.itemView.getContext(), isActive ? R.attr.colorPrimary : R.attr.colorOutlineVariant)));
         h.cardModel.setStrokeWidth(isActive ? SketchwareUtil.dpToPx(2) : SketchwareUtil.dpToPx(1));
-        
+
         h.textStatus.setText(AiProviderVisuals.statusLabel(c));
         AiProviderVisuals.bind(h.imageProviderIcon, c.providerId);
-        
+
         h.buttonMore.setOnClickListener(v -> {
             PopupMenu popup = new PopupMenu(v.getContext(), v);
-            popup.getMenu().add("Chat").setOnMenuItemClickListener(item -> { 
-                listener.onChatClicked(c); 
-                return true; 
-            });
             if (!isActive) {
-                popup.getMenu().add("Set Active").setOnMenuItemClickListener(item -> { 
-                    listener.onItemClicked(c); 
-                    return true; 
+                popup.getMenu().add("Set Active").setOnMenuItemClickListener(item -> {
+                    listener.onItemClicked(c);
+                    return true;
                 });
             }
-            popup.getMenu().add("Edit").setOnMenuItemClickListener(item -> { 
-                listener.onEditClicked(c); 
-                return true; 
+            popup.getMenu().add("Edit").setOnMenuItemClickListener(item -> {
+                listener.onEditClicked(c);
+                return true;
             });
-            popup.getMenu().add("Duplicate").setOnMenuItemClickListener(item -> { 
-                listener.onDuplicateClicked(c); 
-                return true; 
+            popup.getMenu().add("Duplicate").setOnMenuItemClickListener(item -> {
+                listener.onDuplicateClicked(c);
+                return true;
             });
-            popup.getMenu().add("Delete").setOnMenuItemClickListener(item -> { 
-                listener.onDeleteClicked(c); 
-                return true; 
+            popup.getMenu().add("Delete").setOnMenuItemClickListener(item -> {
+                listener.onDeleteClicked(c);
+                return true;
             });
             popup.show();
         });
-        
+
         h.itemView.setOnClickListener(v -> listener.onItemClicked(c));
     }
-    
+
     @Override
     public int getItemCount() {
         return items.size();
     }
-    
 
-    
+
+
     static class ViewHolder extends RecyclerView.ViewHolder {
         MaterialCardView cardModel;
         TextView textModelName, textModelProvider, textActiveBadge, textStatus;
         ImageView imageProviderIcon, iconStatus;
         ImageButton buttonMore;
-        
+
         ViewHolder(View v) {
             super(v);
             cardModel = v.findViewById(R.id.cardModel);

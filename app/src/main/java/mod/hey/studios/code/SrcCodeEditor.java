@@ -23,6 +23,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -53,10 +54,15 @@ import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.tabs.TabLayout;
 
+import io.github.rosemoe.sora.lang.EmptyLanguage;
 import io.github.rosemoe.sora.langs.java.JavaLanguage;
 import io.github.rosemoe.sora.langs.textmate.TextMateColorScheme;
+import io.github.rosemoe.sora.event.SelectionChangeEvent;
+import io.github.rosemoe.sora.event.SubscriptionReceipt;
 import io.github.rosemoe.sora.text.Content;
 import io.github.rosemoe.sora.text.ContentListener;
+import io.github.rosemoe.sora.text.Cursor;
+import io.github.rosemoe.sora.text.CharPosition;
 import io.github.rosemoe.sora.widget.CodeEditor;
 import io.github.rosemoe.sora.widget.EditorSearcher;
 import io.github.rosemoe.sora.widget.component.EditorAutoCompletion;
@@ -75,6 +81,7 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -127,13 +134,15 @@ import a.a.a.ProjectBuilder;
 import org.w3c.dom.Document;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
+import org.xml.sax.ErrorHandler;
 import org.xml.sax.InputSource;
+import org.xml.sax.SAXParseException;
 
 @SuppressWarnings({"deprecation", "removal"})
 
 public class SrcCodeEditor extends BaseAppCompatActivity {
     public static final String FLAG_FROM_ANDROID_MANIFEST = "from_android_manifest";
-    public static final List<Pair<String, Class<? extends EditorColorScheme>>> KNOWN_COLOR_SCHEMES = List.of(
+    public static final List<Pair<String, Class<? extends EditorColorScheme>>> KNOWN_COLOR_SCHEMES = Arrays.asList(
             new Pair<>("Default", EditorColorScheme.class),
             new Pair<>("GitHub", SchemeGitHub.class),
             new Pair<>("Eclipse", SchemeEclipse.class),
@@ -170,7 +179,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
     private Runnable diagRunnable;
     private Runnable pluginChangeRunnable;
     private Runnable cursorEventRunnable;
-    private io.github.rosemoe.sora.event.SubscriptionReceipt<io.github.rosemoe.sora.event.SelectionChangeEvent> selectionSubscription;
+    private SubscriptionReceipt<SelectionChangeEvent> selectionSubscription;
     // Last position actually published, so CursorChanged/SelectionChanged only
     // fire when the position genuinely differs from what plugins were last told -
     // not on every repaint/no-op event.
@@ -256,7 +265,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
                 break;
             case PLAIN:
             default:
-                EditorUtils.loadXmlConfig(ed);
+                ed.setEditorLanguage(new EmptyLanguage());
                 ed.setColorScheme(CodeEditorColorSchemes.loadNativeColorScheme(context));
                 break;
         }
@@ -477,11 +486,13 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         setupTabs();
         setupSearchPanel();
         setupDiagnosticsPanel();
+        goToRequestedLine();
 
         PluginManager.publishEvent(new NeoEvent.FileOpened(
                 scId, currentTitle, NeoEditorLanguage.fromFilePath(currentTitle)));
 
-        selectionSubscription = binding.editor.subscribeEvent(io.github.rosemoe.sora.event.SelectionChangeEvent.class, (event, unsubscribe) -> {
+        selectionSubscription = binding.editor.subscribeEvent(SelectionChangeEvent.class, (event, unsubscribe) -> {
+            updateCursorStatus();
             // Debounced (150ms) so rapid cursor movement (e.g. holding an arrow
             // key, or the cursor advancing on every keystroke while typing)
             // doesn't flood plugins with an event per repaint. Shorter than the
@@ -524,6 +535,31 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         if(navView != null) UI.addSystemWindowInsetToPadding(navView, true, true, true, true);
     }
     
+    private void updateCursorStatus() {
+        if (tvCursorPos == null) return;
+        try {
+            Cursor cursor = binding.editor.getCursor();
+            int line = cursor.getLeftLine();
+            tvCursorPos.setText("Ln " + (line + 1) + ", Col " + (cursor.getLeftColumn() + 1));
+            View preview = findViewById(R.id.line_preview);
+            if (preview != null) LinePreview.apply(preview, LinePreview.resolve(this, scId, binding.editor.getText().getLineString(line)));
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void goToRequestedLine() {
+        final int requestedLine = getIntent().getIntExtra("go_to_line", 0);
+        if (requestedLine <= 0) return;
+        final String message = getIntent().getStringExtra("go_to_message");
+        binding.toolbar.setSubtitle(TextUtils.isEmpty(message) ? "Line " + requestedLine : "Line " + requestedLine + " · " + message);
+        binding.editor.post(() -> {
+            Content text = binding.editor.getText();
+            int target = Math.max(0, Math.min(requestedLine - 1, text.getLineCount() - 1));
+            binding.editor.setSelectionRegion(target, 0, target, text.getLineString(target).length());
+            binding.editor.jumpToLine(target);
+        });
+    }
+
     private void checkAndApplySnippets(int startLine, int startColumn, int endLine, int endColumn, CharSequence insertedContent) {
         if (insertedContent == null || insertedContent.length() != 1) return;
         char trigger = insertedContent.charAt(0);
@@ -732,7 +768,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
      */
     private void publishCursorOrSelectionChange() {
         try {
-            io.github.rosemoe.sora.text.Cursor c = binding.editor.getCursor();
+            Cursor c = binding.editor.getCursor();
             if (c == null) return;
 
             if (c.isSelected()) {
@@ -793,21 +829,21 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
                     try {
                         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
                         DocumentBuilder builder = factory.newDocumentBuilder();
-                        builder.setErrorHandler(new org.xml.sax.ErrorHandler() {
-                            @Override public void warning(org.xml.sax.SAXParseException e) {
+                        builder.setErrorHandler(new ErrorHandler() {
+                            @Override public void warning(SAXParseException e) {
                                 diags.add(new Diagnostic(Diagnostic.Severity.WARNING, currentTitle, e.getLineNumber(), e.getColumnNumber(), e.getMessage()));
                             }
-                            @Override public void error(org.xml.sax.SAXParseException e) {
+                            @Override public void error(SAXParseException e) {
                                 diags.add(new Diagnostic(Diagnostic.Severity.ERROR, currentTitle, e.getLineNumber(), e.getColumnNumber(), e.getMessage()));
                             }
-                            @Override public void fatalError(org.xml.sax.SAXParseException e) {
+                            @Override public void fatalError(SAXParseException e) {
                                 diags.add(new Diagnostic(Diagnostic.Severity.ERROR, currentTitle, e.getLineNumber(), e.getColumnNumber(), e.getMessage()));
                             }
                         });
-                        builder.parse(new org.xml.sax.InputSource(new StringReader(text)));
+                        builder.parse(new InputSource(new StringReader(text)));
                     } catch (Exception e) {
-                        if (e instanceof org.xml.sax.SAXParseException) {
-                            org.xml.sax.SAXParseException sax = (org.xml.sax.SAXParseException) e;
+                        if (e instanceof SAXParseException) {
+                            SAXParseException sax = (SAXParseException) e;
                             diags.add(new Diagnostic(Diagnostic.Severity.ERROR, currentTitle, sax.getLineNumber(), sax.getColumnNumber(), sax.getMessage()));
                         } else if (diags.isEmpty()) {
                             diags.add(new Diagnostic(Diagnostic.Severity.ERROR, currentTitle, 1, 0, e.getMessage()));
@@ -839,8 +875,10 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
     }
 
     private void applySyntaxHighlighting() {
-        if (currentTitle == null) return;
-        LanguageSpec spec = CodeEditorLanguages.resolveLanguageSpec(currentTitle);
+        int requestedLanguage = getIntent().getIntExtra("language_id", -1);
+        LanguageSpec spec = requestedLanguage >= 0
+                ? LanguageSpec.fromId(requestedLanguage)
+                : CodeEditorLanguages.resolveLanguageSpec(currentTitle);
         applyLanguageSpec(this, binding.editor, spec);
         languageId = spec.id;
         if (tvLanguage != null) tvLanguage.setText(spec.label);
@@ -893,6 +931,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
                     
                     getIntent().putExtra("content", file.getAbsolutePath());
                     getIntent().putExtra("title", currentTitle);
+                    getIntent().removeExtra("language_id");
                     
                     applySyntaxHighlighting();
                     if (getSupportActionBar() != null) getSupportActionBar().setTitle(currentTitle);
@@ -1156,7 +1195,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
 
     private String getSelectedSingleLineText() {
         try {
-            io.github.rosemoe.sora.text.Cursor cursor = binding.editor.getCursor();
+            Cursor cursor = binding.editor.getCursor();
             if (!cursor.isSelected()) return "";
             CharSequence selected = binding.editor.getText().subSequence(cursor.getLeft(), cursor.getRight());
             if (selected.length() > 120) return "";
@@ -1284,7 +1323,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
                 isProgrammaticEdit = false;
             }
             int caret = Math.min(target.start + target.replacement.length(), text.length());
-            io.github.rosemoe.sora.text.CharPosition position = text.getIndexer().getCharPosition(caret);
+            CharPosition position = text.getIndexer().getCharPosition(caret);
             binding.editor.setSelection(position.line, position.column);
             updateMenuState();
             updateFindResults();
@@ -1466,7 +1505,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
     }
 
     private void showPluginActionsDialog() {
-        java.util.List<NeoEditorAction> actions = PluginManager.getAllEditorActions();
+        List<NeoEditorAction> actions = PluginManager.getAllEditorActions();
         if (actions.isEmpty()) return;
 
         String[] labels = new String[actions.size()];

@@ -116,21 +116,21 @@
 
                     <ImageButton
                         android:id="@+id/btn_xml_preview"
-                        android:layout_width="44dp"
-                        android:layout_height="44dp"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="Preview layout"
-                        android:padding="11dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_mtrl_preview"
                         app:tint="?attr/colorPrimary" />
 
                     <ImageButton
                         android:id="@+id/btn_xml_design"
-                        android:layout_width="44dp"
-                        android:layout_height="44dp"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="Open visual designer"
-                        android:padding="11dp"
+                        android:padding="8dp"
                         android:src="@drawable/ic_mtrl_design"
                         app:tint="?attr/colorPrimary" />
                 </LinearLayout>
@@ -170,7 +170,7 @@
                         app:strokeColor="?attr/colorOutlineVariant"
                         app:strokeWidth="1dp">
 
-                        <EditText
+                        <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/find_edit"
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"
@@ -241,7 +241,7 @@
                         app:strokeColor="?attr/colorOutlineVariant"
                         app:strokeWidth="1dp">
 
-                        <EditText
+                        <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/replace_edit"
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"
@@ -409,6 +409,14 @@
                     android:text="Ln 1, Col 1"
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="10sp" />
+
+                <View
+                    android:id="@+id/line_preview"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_marginEnd="6dp"
+                    android:contentDescription="Colour or image on this line"
+                    android:visibility="gone" />
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/issue_status_card"
@@ -599,7 +607,7 @@
                         android:src="@drawable/ic_mtrl_search"
                         app:tint="?attr/colorOnSurfaceVariant" />
 
-                    <EditText
+                    <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/et_explorer_search"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"

@@ -37,6 +37,7 @@ import mod.pranav.dependency.resolver.DependencyResolver;
 import mod.pranav.dependency.resolver.ResolverFailure;
 import mod.sketchlibx.importer.GradleDependency;
 import pro.sketchware.utility.FileUtil;
+import neo.sketchware.diagnostics.CrashDiagnostics;
 
 public final class GradleSyncEngine {
 
@@ -108,7 +109,9 @@ public final class GradleSyncEngine {
 
     private static final Object STORE_LOCK = new Object();
 
-    private static final Set<String> CONSUMED_CONFIGURATIONS = Set.of("implementation", "api", "runtimeOnly");
+    private static final Set<String> CONSUMED_CONFIGURATIONS = Set.of(
+            "implementation", "api", "runtimeOnly", "compileOnly", "compile",
+            "debugImplementation", "releaseImplementation", "debugApi", "releaseApi");
 
     private GradleSyncEngine() {
     }
@@ -264,7 +267,9 @@ public final class GradleSyncEngine {
 
     private static Row inspectOne(String scId, GradleDependency dep, Store store, List<LocalLibrary> all, Set<String> enabledNames) {
         if (!isConsumedConfiguration(dep.configuration)) {
-            return new Row(dep, DepState.SKIPPED, null, "'" + dep.configuration + "' is not used by the in-app build", Collections.emptyList(), 0);
+            return new Row(dep, DepState.SKIPPED, null,
+                    "Gradle keeps this configuration; Neo's direct Java/Android build does not execute its task (for example test or annotation-processing tasks).",
+                    Collections.emptyList(), 0);
         }
         String problem = versionProblem(dep);
         if (problem != null) return new Row(dep, DepState.FAILED, problem, null, Collections.emptyList(), 0);
@@ -524,6 +529,14 @@ public final class GradleSyncEngine {
             });
         }
         listener.onLog(success ? "Sync finished: " + message : "Sync failed: " + message);
+        if (success) {
+            CrashDiagnostics.log("gradle_sync", "Sync completed; dependency_count=" + countConsumed(finalRows));
+        } else {
+            // Report a structured non-fatal event even when the resolver returns failure without throwing.
+            CrashDiagnostics.record("gradle_sync_failed", new IllegalStateException("Dependency sync returned an unsuccessful result."));
+            CrashDiagnostics.log("gradle_sync", "Sync failed; failed_count=" + failures + "; not_ready_count=" + notReady
+                    + "; offline=" + offlineFailure);
+        }
         return new Result(success, false, !success && offlineFailure, message);
     }
 
@@ -707,6 +720,7 @@ public final class GradleSyncEngine {
                 }
             });
         } catch (Exception e) {
+            CrashDiagnostics.record("gradle_sync_resolver", e);
             failure[0] = failure[0] != null ? failure[0] : describe(e);
         }
         if (failure[0] != null) {

@@ -15,6 +15,8 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import com.besome.sketch.tools.KeyStoreManagerActivity;
+import com.besome.sketch.help.ProgramInfoActivity;
 import com.bumptech.glide.Glide;
 
 import androidx.annotation.IdRes;
@@ -33,16 +35,19 @@ import com.google.android.material.shape.ShapeAppearanceModel;
 import a.a.a.mB;
 import dev.chrisbanes.insetter.Insetter;
 import dev.chrisbanes.insetter.Side;
-import mod.hey.studios.activity.managers.cpp.NativeToolsActivity;
+import neo.sketchware.buildtools.BuildToolsActivity;
+import neo.sketchware.buildtools.RemoteDebugActivity;
+import neo.sketchware.ai.AiAgentSettingsActivity;
 import mod.hilal.saif.activities.tools.AppSettings;
 import mod.hilal.saif.activities.tools.BlocksManager;
 import mod.sketchlibx.project.backup.CloudBackupManagerActivity;
-import neo.sketchware.ai.AiSettingsActivity;
 import pro.sketchware.activities.editor.component.ManageCustomComponentActivity;
+import pro.sketchware.activities.main.activities.MainActivity;
 import pro.sketchware.R;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.ThemeUtils;
 import pro.sketchware.utility.UI;
+import android.graphics.Color;
 
 public class MainDrawer extends NavigationView {
     private static final int DEF_STYLE_RES = R.style.Widget_SketchwarePro_NavigationView_Main;
@@ -108,7 +113,7 @@ public class MainDrawer extends NavigationView {
         if (btnClose != null) {
             btnClose.setOnClickListener(v -> {
                 Activity activity = unwrap(getContext());
-                if (activity instanceof pro.sketchware.activities.main.activities.MainActivity) {
+                if (activity instanceof MainActivity) {
                     DrawerLayout dl = activity.findViewById(R.id.drawer_layout);
                     if (dl != null) dl.closeDrawers();
                 }
@@ -161,7 +166,7 @@ public class MainDrawer extends NavigationView {
             if (photoUri != null) {
                 profileAvatar.setPadding(0, 0, 0, 0);
                 profileAvatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                profileAvatar.setBackgroundTintList(ColorStateList.valueOf(android.graphics.Color.TRANSPARENT));
+                profileAvatar.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
                 profileAvatar.setImageTintList(null);
                 Glide.with(profileAvatar).load(photoUri).circleCrop()
                         .placeholder(R.drawable.ic_user).error(R.drawable.ic_user).into(profileAvatar);
@@ -203,17 +208,25 @@ public class MainDrawer extends NavigationView {
 
     private void initializeDrawerItems(@IdRes int id) {
         Activity activity = unwrap(getContext());
-        
+
         if (id == R.id.app_settings) {
             Intent intent = new Intent(activity, AppSettings.class);
             intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
             activity.startActivity(intent);
         } else if (id == R.id.ai_agents) {
-            Intent intent = new Intent(activity, AiSettingsActivity.class);
+            Intent intent = new Intent(activity, AiAgentSettingsActivity.class);
+            intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            activity.startActivity(intent);
+        } else if (id == R.id.keystore) {
+            Intent intent = new Intent(activity, KeyStoreManagerActivity.class);
             intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
             activity.startActivity(intent);
         } else if (id == R.id.build_tools) {
-            Intent intent = new Intent(activity, NativeToolsActivity.class);
+            Intent intent = new Intent(activity, BuildToolsActivity.class);
+            intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            activity.startActivity(intent);
+        } else if (id == R.id.wireless_debugging) {
+            Intent intent = new Intent(activity, RemoteDebugActivity.class);
             intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
             activity.startActivity(intent);
         } else if (id == R.id.component_manager) {
@@ -229,11 +242,11 @@ public class MainDrawer extends NavigationView {
             intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
             activity.startActivity(intent);
         } else if (id == R.id.system_information) {
-            Intent intent = new Intent(activity, com.besome.sketch.help.ProgramInfoActivity.class);
+            Intent intent = new Intent(activity, ProgramInfoActivity.class);
             intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
             activity.startActivity(intent);
         } else if (id == R.id.nav_home) {
-            if (activity instanceof pro.sketchware.activities.main.activities.MainActivity) {
+            if (activity instanceof MainActivity) {
                 DrawerLayout dl = activity.findViewById(R.id.drawer_layout);
                 if (dl != null) dl.closeDrawers();
             }
