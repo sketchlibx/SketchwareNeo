@@ -30,6 +30,11 @@ import androidx.core.graphics.drawable.DrawableCompat;
 import com.besome.sketch.editor.manage.view.ScreenPackageManager;
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DataSource;
+import com.bumptech.glide.load.engine.GlideException;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.bumptech.glide.request.RequestListener;
+import com.bumptech.glide.request.target.Target;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -85,6 +90,7 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
     }
 
     private void buildUi() {
+        ArrayList<Runnable> deferredImageLoads = new ArrayList<>();
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         LinearLayout root = new LinearLayout(this);
@@ -235,15 +241,28 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
             for (int i = 0; i < screenshotUrls.size(); i++) {
                 final int imageIndex = i;
                 String url = screenshotUrls.get(i);
+                FrameLayout screenshotFrame = new FrameLayout(this);
+                screenshotFrame.setBackgroundColor(MaterialColors.getColor(
+                        screenshotFrame, R.attr.colorSurfaceContainerHigh));
                 ImageView image = new ImageView(this);
                 image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                image.setAdjustViewBounds(true);
+                image.setAdjustViewBounds(false);
                 image.setContentDescription("Template screenshot " + (i + 1) + ". Double tap to open full screen.");
-                image.setBackgroundColor(MaterialColors.getColor(image, R.attr.colorSurfaceContainerHigh));
+                screenshotFrame.addView(image, new FrameLayout.LayoutParams(-1, -1));
+                ProgressBar progress = new ProgressBar(this);
+                FrameLayout.LayoutParams progressParams = new FrameLayout.LayoutParams(
+                        dp(32), dp(32), Gravity.CENTER);
+                screenshotFrame.addView(progress, progressParams);
+                TextView failed = text("Preview unavailable", 12,
+                        R.attr.colorOnSurfaceVariant, false);
+                failed.setGravity(Gravity.CENTER);
+                failed.setVisibility(View.GONE);
+                failed.setPadding(dp(12), dp(8), dp(12), dp(8));
+                screenshotFrame.addView(failed, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(144), dp(256));
                 params.setMargins(dp(4), 0, dp(8), 0);
-                gallery.addView(image, params);
-                loadImage(url, image);
+                gallery.addView(screenshotFrame, params);
+                deferredImageLoads.add(() -> loadImage(url, image, progress, failed));
                 image.setOnClickListener(v -> openScreenshotViewer(imageIndex));
             }
             root.addView(galleryScroll);
@@ -262,6 +281,10 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
         root.addView(relatedContainer);
         scroll.addView(root);
         setContentView(scroll);
+        scroll.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            for (Runnable imageLoad : deferredImageLoads) imageLoad.run();
+        });
         refreshDownloadState();
         loadRelatedTemplates();
     }
@@ -577,12 +600,37 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
         root.addView(link, params);
     }
 
-    private void loadImage(String url, ImageView image) {
+    private void loadImage(String url, ImageView image, ProgressBar progress, TextView failed) {
         if (url == null || url.isBlank()) {
-            image.setImageResource(R.drawable.ic_mtrl_preview);
+            progress.setVisibility(View.GONE);
+            failed.setVisibility(View.VISIBLE);
             return;
         }
-        Glide.with(this).load(url).fitCenter().placeholder(R.drawable.ic_mtrl_preview).error(R.drawable.ic_mtrl_preview).into(image);
+        Glide.with(TemplateDetailsActivity.this).load(url)
+                .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
+                .fitCenter()
+                .dontAnimate()
+                .placeholder(R.drawable.ic_mtrl_preview)
+                .error(R.drawable.ic_mtrl_preview)
+                .listener(new RequestListener<Drawable>() {
+                    @Override
+                    public boolean onLoadFailed(@Nullable GlideException error, Object model,
+                                                Target<Drawable> target, boolean firstResource) {
+                        progress.setVisibility(View.GONE);
+                        failed.setVisibility(View.VISIBLE);
+                        return false;
+                    }
+
+                    @Override
+                    public boolean onResourceReady(Drawable resource, Object model,
+                                                   Target<Drawable> target, DataSource dataSource,
+                                                   boolean firstResource) {
+                        progress.setVisibility(View.GONE);
+                        failed.setVisibility(View.GONE);
+                        return false;
+                    }
+                })
+                .into(image);
     }
 
     private TextView text(String value, int size, int attrColor, boolean bold) {

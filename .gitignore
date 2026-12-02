@@ -68,4 +68,7 @@ fastlane/readme.md
 release/
 
 /.acside/app/.cxx/
+/app/.cxx//.acside/
+/.acside/
 /app/.cxx/
+/.cxx/

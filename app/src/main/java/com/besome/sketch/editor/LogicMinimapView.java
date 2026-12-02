@@ -9,6 +9,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 
+import a.a.a.Rs;
+
 import java.util.Collections;
 import java.util.Set;
 
@@ -100,10 +102,14 @@ public class LogicMinimapView extends View {
         for (int i = 0; i < childCount; i++) {
             View child = pane.getChildAt(i);
             if (child.getVisibility() == GONE || child.getWidth() <= 0 || child.getHeight() <= 0) continue;
-            minX = Math.min(minX, child.getLeft());
-            minY = Math.min(minY, child.getTop());
-            maxX = Math.max(maxX, child.getRight());
-            maxY = Math.max(maxY, child.getBottom());
+            float childX = child.getX();
+            float childY = child.getY();
+            float childWidth = child instanceof Rs ? ((Rs) child).getWidthSum() : child.getWidth();
+            float childHeight = child instanceof Rs ? ((Rs) child).getHeightSum() : child.getHeight();
+            minX = Math.min(minX, childX);
+            minY = Math.min(minY, childY);
+            maxX = Math.max(maxX, childX + childWidth);
+            maxY = Math.max(maxY, childY + childHeight);
         }
         if (minX == Float.MAX_VALUE) {
             minX = 0f;
@@ -137,7 +143,13 @@ public class LogicMinimapView extends View {
         pane.draw(canvas);
         for (View problemBlock : problemBlocks) {
             if (problemBlock == null || problemBlock.getParent() != pane || problemBlock.getVisibility() != VISIBLE) continue;
-            rect.set(problemBlock.getLeft(), problemBlock.getTop(), problemBlock.getRight(), problemBlock.getBottom());
+            float problemLeft = problemBlock.getX();
+            float problemTop = problemBlock.getY();
+            float problemWidth = problemBlock instanceof Rs
+                    ? ((Rs) problemBlock).getWidthSum() : problemBlock.getWidth();
+            float problemHeight = problemBlock instanceof Rs
+                    ? ((Rs) problemBlock).getHeightSum() : problemBlock.getHeight();
+            rect.set(problemLeft, problemTop, problemLeft + problemWidth, problemTop + problemHeight);
             canvas.drawRoundRect(rect, 3f * density / scale, 3f * density / scale, problemPaint);
         }
         canvas.restoreToCount(checkpoint);

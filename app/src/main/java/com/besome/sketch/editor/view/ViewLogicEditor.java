@@ -6,6 +6,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
+import a.a.a.Rs;
 import com.besome.sketch.editor.logic.BlockPane;
 
 public class ViewLogicEditor extends LogicEditorScrollView {
@@ -67,26 +68,23 @@ public class ViewLogicEditor extends LogicEditorScrollView {
 
     private void updateBlockPaneBounds() {
         if (blockPane.getParent() != this) return;
-        int contentRight = getWidth();
-        int contentBottom = getHeight();
+        int contentRight = Math.max(getWidth(), blockPane.getWidth());
+        int contentBottom = Math.max(getHeight(), blockPane.getHeight());
         for (int i = 0; i < blockPane.getChildCount(); i++) {
             View child = blockPane.getChildAt(i);
-            if (child.getVisibility() == GONE) continue;
-            ViewGroup.LayoutParams childParams = child.getLayoutParams();
-            int right = child.getRight();
-            int bottom = child.getBottom();
-            if (childParams instanceof ViewGroup.MarginLayoutParams margins) {
-                right += margins.rightMargin;
-                bottom += margins.bottomMargin;
-            }
-            contentRight = Math.max(contentRight, right + getPaddingRight());
-            contentBottom = Math.max(contentBottom, bottom + getPaddingBottom());
+            if (child.getVisibility() == GONE || !(child instanceof Rs)) continue;
+            Rs block = (Rs) child;
+            contentRight = Math.max(contentRight,
+                    (int) Math.ceil(child.getX() + block.getWidthSum() + 150f));
+            contentBottom = Math.max(contentBottom,
+                    (int) Math.ceil(child.getY() + block.getHeightSum() + 150f));
         }
         ViewGroup.LayoutParams params = blockPane.getLayoutParams();
         if (params != null && (params.width != contentRight || params.height != contentBottom)) {
             params.width = contentRight;
             params.height = contentBottom;
             blockPane.setLayoutParams(params);
+            blockPane.requestLayout();
             post(() -> scrollTo(getScrollX(), getScrollY()));
         }
     }

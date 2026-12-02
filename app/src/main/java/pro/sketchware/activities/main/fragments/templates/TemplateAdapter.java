@@ -72,14 +72,18 @@ final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder>
         holder.category.setChipBackgroundColor(ColorStateList.valueOf(
                 MaterialColors.getColor(holder.itemView, R.attr.colorSurfaceContainerHigh)));
         holder.category.setTextColor(MaterialColors.getColor(holder.itemView, R.attr.colorOnSurfaceVariant));
-        StringBuilder metadata = new StringBuilder();
-        if (item.screenCount >= 0) metadata.append(item.screenCount).append(item.screenCount == 1 ? " screen" : " screens");
-        if (item.downloads >= 0) {
-            if (metadata.length() > 0) metadata.append("  ·  ");
-            metadata.append(formatCount(item.downloads)).append(" downloads");
+        String metadata = item.screenCount >= 0
+                ? item.screenCount + (item.screenCount == 1 ? " screen" : " screens") : "";
+        holder.metadata.setText(metadata);
+        holder.metadata.setVisibility(metadata.isEmpty() ? View.GONE : View.VISIBLE);
+        boolean hasDownloads = item.downloads >= 0;
+        holder.downloadsIcon.setVisibility(hasDownloads ? View.VISIBLE : View.GONE);
+        holder.downloadCount.setVisibility(hasDownloads ? View.VISIBLE : View.GONE);
+        if (hasDownloads) {
+            holder.downloadCount.setText(formatCount(item.downloads));
+            holder.downloadCount.setContentDescription(formatCount(item.downloads) + " downloads");
+            holder.downloadsIcon.setContentDescription("Downloads");
         }
-        holder.metadata.setText(metadata.toString());
-        holder.metadata.setVisibility(metadata.length() == 0 ? View.GONE : View.VISIBLE);
         String iconUrl = item.iconUrl.isBlank() ? item.previewImageUrl : item.iconUrl;
         if (!iconUrl.isBlank()) {
             Glide.with(holder.icon).load(iconUrl).centerCrop().override(160, 160)
@@ -90,7 +94,7 @@ final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder>
         }
         String screenshotUrl = item.screenshots.isEmpty() ? "" : item.screenshots.get(0);
         ViewGroup.LayoutParams mediaParams = holder.mediaHeader.getLayoutParams();
-        mediaParams.height = screenshotUrl.isBlank() ? dp(holder.itemView, 68) : dp(holder.itemView, 124);
+        mediaParams.height = screenshotUrl.isBlank() ? dp(holder.itemView, 72) : dp(holder.itemView, 132);
         holder.mediaHeader.setLayoutParams(mediaParams);
         if (!screenshotUrl.isBlank()) {
             holder.previewCard.setVisibility(View.VISIBLE);
@@ -124,6 +128,8 @@ final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder>
         final TextView title;
         final TextView description;
         final TextView metadata;
+        final ImageView downloadsIcon;
+        final TextView downloadCount;
         final Chip category;
         final TextView developer;
         final TextView version;
@@ -138,6 +144,8 @@ final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder>
             title = itemView.findViewById(R.id.template_title);
             description = itemView.findViewById(R.id.template_description);
             metadata = itemView.findViewById(R.id.template_metadata);
+            downloadsIcon = itemView.findViewById(R.id.template_download_icon);
+            downloadCount = itemView.findViewById(R.id.template_download_count);
             category = itemView.findViewById(R.id.template_category);
             developer = itemView.findViewById(R.id.template_developer);
             version = itemView.findViewById(R.id.template_version);

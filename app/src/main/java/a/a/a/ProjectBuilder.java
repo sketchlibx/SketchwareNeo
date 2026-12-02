@@ -1343,6 +1343,7 @@ public class ProjectBuilder {
             if (f.exists()) config.add(f.getAbsolutePath());
         }
         config.addAll(mll.getPgRules());
+        config.add(proguard.getBuildOptionsRulesPath());
 
         ArrayList<String> programJars = new ArrayList<>();
         ArrayList<String> libraryJars = new ArrayList<>();
@@ -1583,6 +1584,8 @@ public class ProjectBuilder {
             args.add("-include");
             args.add(rule);
         }
+        args.add("-include");
+        args.add(proguard.getBuildOptionsRulesPath());
 
         args.add("-injars");
         File tempJar = new File(yq.compiledClassesPath + ".jar");

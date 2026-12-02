@@ -10,6 +10,9 @@ import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
 
 def secrets = System.getenv("GOOGLE_SERVICES_JSON")
+def skipReleaseMinification = providers.gradleProperty("skipMinify")
+        .map { it.toBoolean() }
+        .getOrElse(false)
 
 def versionParts = { String value ->
     def parts = value.tokenize(".")
@@ -305,7 +308,7 @@ android {
                 arguments "-DANDROID_STL=c++_shared"
             }
         }
-        versionCode = 204
+        versionCode = 206
         versionName = "1.0.1 Beta 1"
 
         buildConfigField("String", "GIT_HASH", "\"${gitCommitHash}\"")
@@ -339,7 +342,7 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled = true
+            minifyEnabled = !skipReleaseMinification
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.debug
         }

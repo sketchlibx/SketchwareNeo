@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import a.a.a.ProjectBuilder;
 import mod.hey.studios.util.Helper;
@@ -19,11 +21,13 @@ public class ProguardHandler {
     public static String DEFAULT_PROGUARD_RULES_PATH = "";
     private final String config_path;
     private final String fm_config_path;
+    private final String options_path;
 
     public ProguardHandler(String sc_id) {
         DEFAULT_PROGUARD_RULES_PATH = createDefaultRules(sc_id);
         config_path = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + sc_id + "/proguard";
         fm_config_path = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + sc_id + "/proguard_fm";
+        options_path = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + sc_id + "/code-shrinking-options.pro";
 
         if (!FileUtil.isExistFile(config_path)) {
             FileUtil.writeFile(config_path, getDefaultConfig());
@@ -51,67 +55,60 @@ public class ProguardHandler {
                     -dontusemixedcaseclassnames
                     -dontskipnonpubliclibraryclasses
                     -verbose
-                    
-                    -dontoptimize
                     -dontpreverify
-                    
+
                     -keepattributes *Annotation*
                     -keep public class com.google.vending.licensing.ILicensingService
                     -keep public class com.android.vending.licensing.ILicensingService
-                    
+
                     -keepclasseswithmembernames class * {
                         native <methods>;
                     }
-                    
+
                     -keepclassmembers public class * extends android.view.View {
                        void set*(***);
                        *** get*();
                     }
-                    
+
                     -keepclassmembers class * extends android.app.Activity {
                        public void *(android.view.View);
                     }
-                    
+
                     -keepclassmembers enum * {
                         public static **[] values();
                         public static ** valueOf(java.lang.String);
                     }
-                    
+
                     -keepclassmembers class * implements android.os.Parcelable {
                       public static final android.os.Parcelable$Creator CREATOR;
                     }
-                    
+
                     -keepclassmembers class **.R$* {
                         public static <fields>;
                     }
-                    
+
                     -dontwarn android.support.**
-                    
                     -keep class android.support.annotation.Keep
-                    
                     -keep @android.support.annotation.Keep class * {*;}
-                    
+
                     -keepclasseswithmembers class * {
                         @android.support.annotation.Keep <methods>;
                     }
-                    
                     -keepclasseswithmembers class * {
                         @android.support.annotation.Keep <fields>;
                     }
-                    
                     -keepclasseswithmembers class * {
                         @android.support.annotation.Keep <init>(...);
                     }
-                    
+
                     -keepclassmembers class * {
                         @android.webkit.JavascriptInterface <methods>;\
                     }
-                    
+
                     -dontwarn android.arch.**
                     -dontwarn android.lifecycle.**
                     -keep class android.arch.** { *; }
                     -keep class android.lifecycle.** { *; }
-                    
                     -dontwarn androidx.arch.**
                     -dontwarn androidx.lifecycle.**
                     -keep class androidx.arch.** { *; }
@@ -119,6 +116,12 @@ public class ProguardHandler {
                     """);
         }
 
+        try {
+            String currentRules = FileUtil.readFile(rulePath);
+            String compatibleRules = currentRules.replaceAll("(?m)^\\s*-dontoptimize\\s*(?:\\r?\\n|$)", "");
+            if (!compatibleRules.equals(currentRules)) FileUtil.writeFile(rulePath, compatibleRules);
+        } catch (RuntimeException ignored) {
+        }
         return rulePath;
     }
 
@@ -143,6 +146,9 @@ public class ProguardHandler {
         defaultConfig.put("debug", "false");
         defaultConfig.put("r8", "false");
         defaultConfig.put("r8FullMode", "false");
+        defaultConfig.put("shrink", "true");
+        defaultConfig.put("obfuscate", "true");
+        defaultConfig.put("optimize", "false");
         return new Gson().toJson(defaultConfig);
     }
 
@@ -156,6 +162,9 @@ public class ProguardHandler {
                     if (!config.containsKey("debug")) config.put("debug", "false");
                     if (!config.containsKey("r8")) config.put("r8", "false");
                     if (!config.containsKey("r8FullMode")) config.put("r8FullMode", "false");
+                    if (!config.containsKey("shrink")) config.put("shrink", "true");
+                    if (!config.containsKey("obfuscate")) config.put("obfuscate", "true");
+                    if (!config.containsKey("optimize")) config.put("optimize", "false");
                     return config;
                 }
             } catch (Exception ignored) {
@@ -168,6 +177,9 @@ public class ProguardHandler {
         defaults.put("debug", "false");
         defaults.put("r8", "false");
         defaults.put("r8FullMode", "false");
+        defaults.put("shrink", "true");
+        defaults.put("obfuscate", "true");
+        defaults.put("optimize", "false");
         return defaults;
     }
 
@@ -318,6 +330,81 @@ public class ProguardHandler {
         HashMap<String, String> config = readConfig();
         config.put("enabled", String.valueOf(proguardEnabled));
         saveConfig(config);
+    }
+
+    public boolean isShrinkEnabled() {
+        return "true".equals(readConfig().get("shrink"));
+    }
+
+    public void setShrinkEnabled(boolean enabled) {
+        HashMap<String, String> config = readConfig();
+        config.put("shrink", String.valueOf(enabled));
+        saveConfig(config);
+    }
+
+    public boolean isObfuscateEnabled() {
+        return "true".equals(readConfig().get("obfuscate"));
+    }
+
+    public void setObfuscateEnabled(boolean enabled) {
+        HashMap<String, String> config = readConfig();
+        config.put("obfuscate", String.valueOf(enabled));
+        saveConfig(config);
+    }
+
+    public boolean isOptimizeEnabled() {
+        return "true".equals(readConfig().get("optimize"));
+    }
+
+    public void setOptimizeEnabled(boolean enabled) {
+        HashMap<String, String> config = readConfig();
+        config.put("optimize", String.valueOf(enabled));
+        saveConfig(config);
+    }
+
+    public boolean isDebugModeEnabled() {
+        return isDebugFilesEnabled();
+    }
+
+    public void setDebugModeEnabled(boolean enabled) {
+        setDebugEnabled(enabled);
+    }
+
+    public ArrayList<String> getFullModeLibs() {
+        if (!FileUtil.isExistFile(fm_config_path)) return new ArrayList<>();
+        try {
+            ArrayList<String> values = new Gson().fromJson(FileUtil.readFile(fm_config_path), Helper.TYPE_STRING);
+            return values == null ? new ArrayList<>() : values;
+        } catch (RuntimeException ignored) {
+            return new ArrayList<>();
+        }
+    }
+
+    public ArrayList<String> getConflictingDontRules() {
+        ArrayList<String> conflicts = new ArrayList<>();
+        String rules = "";
+        try {
+            if (FileUtil.isExistFile(DEFAULT_PROGUARD_RULES_PATH)) rules += "\n" + FileUtil.readFile(DEFAULT_PROGUARD_RULES_PATH);
+        } catch (RuntimeException ignored) {
+        }
+        Pattern pattern = Pattern.compile("(?m)^\\s*(-dontshrink|-dontobfuscate|-dontoptimize)\\b");
+        Matcher matcher = pattern.matcher(rules);
+        while (matcher.find()) {
+            String directive = matcher.group(1);
+            boolean enabled = "-dontshrink".equals(directive) ? isShrinkEnabled()
+                    : "-dontobfuscate".equals(directive) ? isObfuscateEnabled() : isOptimizeEnabled();
+            if (enabled && !conflicts.contains(directive)) conflicts.add(directive);
+        }
+        return conflicts;
+    }
+
+    public String getBuildOptionsRulesPath() {
+        StringBuilder rules = new StringBuilder("# Sketchware Neo code shrinking options\n");
+        if (!isShrinkEnabled()) rules.append("-dontshrink\n");
+        if (!isObfuscateEnabled()) rules.append("-dontobfuscate\n");
+        if (!isOptimizeEnabled()) rules.append("-dontoptimize\n");
+        FileUtil.writeFile(options_path, rules.toString());
+        return options_path;
     }
 
     public boolean isR8Enabled() {

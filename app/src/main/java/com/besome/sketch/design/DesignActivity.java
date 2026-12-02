@@ -157,7 +157,7 @@ import pro.sketchware.activities.main.fragments.ai.AiToolsBottomSheetDialogFragm
 import pro.sketchware.build.BuildHistoryStore;
 import mod.hey.studios.compiler.kotlin.KotlinCompilerBridge;
 import mod.hey.studios.project.custom_blocks.CustomBlocksDialog;
-import mod.hey.studios.project.proguard.ManageProguardActivity;
+import pro.sketchware.activities.settings.CodeShrinkingActivity;
 import mod.hey.studios.project.proguard.ProguardHandler;
 import mod.hey.studios.project.stringfog.ManageStringFogFragment;
 import mod.hey.studios.project.stringfog.StringfogHandler;
@@ -1648,7 +1648,7 @@ private void checkAndInitGit() {
     void toCustomBlocksViewer() { new CustomBlocksDialog().show(this, sc_id); }
     void toJavaManager() { launchActivity(ManageJavaActivity.class, null, new Pair<>("pkgName", q.packageName)); }
     void toPermissionManager() { launchActivity(ManagePermissionActivity.class, null); }
-    void toProguardManager() { launchActivity(ManageProguardActivity.class, null); }
+    void toProguardManager() { launchActivity(CodeShrinkingActivity.class, null); }
     void toResourceManager() { launchActivity(ManageResourceActivity.class, openResourcesManager); }
     void toResourceEditor() { launchActivity(ResourcesEditorActivity.class, openResourcesManager); }
     void toStringFogManager() { toProguardManager(); }

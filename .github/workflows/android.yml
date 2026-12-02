@@ -76,7 +76,7 @@ jobs:
       - name: Build API 26 and API 33 release APKs
         env:
           SKETCHUB_API_KEY: ${{ secrets.SKETCHUB_API_KEY }}
-        run: ./gradlew --no-daemon clean assembleApi26Release assembleApi33Release
+        run: ./gradlew --no-daemon -PskipMinify=true clean assembleApi26Release assembleApi33Release
 
       - name: Stage and verify both APKs
         shell: bash

@@ -14,20 +14,20 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="10dp">
+        android:padding="12dp">
 
         <FrameLayout
             android:id="@+id/template_media_header"
             android:layout_width="match_parent"
-            android:layout_height="124dp">
+            android:layout_height="132dp">
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/template_preview_card"
-                android:layout_width="64dp"
+                android:layout_width="76dp"
                 android:layout_height="match_parent"
                 android:layout_gravity="end|center_vertical"
                 app:cardBackgroundColor="?attr/colorSurfaceContainerHighest"
-                app:cardCornerRadius="12dp"
+                app:cardCornerRadius="14dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
@@ -40,11 +40,11 @@
             </com.google.android.material.card.MaterialCardView>
 
             <com.google.android.material.card.MaterialCardView
-                android:layout_width="64dp"
-                android:layout_height="64dp"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
                 android:layout_gravity="start|center_vertical"
                 app:cardBackgroundColor="?attr/colorSurfaceContainerHighest"
-                app:cardCornerRadius="16dp"
+                app:cardCornerRadius="18dp"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
@@ -99,7 +99,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:maxLines="2"
-            android:textAppearance="?attr/textAppearanceTitleSmall"
+            android:textAppearance="?attr/textAppearanceTitleMedium"
             android:textColor="?attr/colorOnSurface"
             android:textStyle="bold" />
 
@@ -153,6 +153,25 @@
                 android:ellipsize="end"
                 android:textAppearance="?attr/textAppearanceLabelSmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <ImageView
+                android:id="@+id/template_download_icon"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginStart="5dp"
+                android:contentDescription="Downloads"
+                android:src="@drawable/ic_mtrl_download"
+                android:visibility="gone"
+                app:tint="?attr/colorOnSurfaceVariant" />
+
+            <TextView
+                android:id="@+id/template_download_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="3dp"
+                android:textAppearance="?attr/textAppearanceLabelSmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/template_version"

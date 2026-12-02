@@ -14,6 +14,13 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
+        
+        <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fillViewport="false"
+        android:scrollbars="none"
+        android:overScrollMode="never">
 
         <com.google.android.material.button.MaterialButtonToggleGroup
             android:id="@+id/options_selector"
@@ -27,7 +34,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/option_view"
-                style="@style/Widget.Material3Expressive.Button.TonalButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -39,13 +46,12 @@
                 android:textColor="@color/view_selector_tab_text"
                 android:textSize="12sp"
                 android:textStyle="bold"
-                app:backgroundTint="@color/view_selector_tab_background"
                 app:cornerRadius="16dp"
                 app:strokeWidth="0dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/option_fragment"
-                style="@style/Widget.Material3Expressive.Button.TonalButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -63,7 +69,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/option_custom_view"
-                style="@style/Widget.Material3Expressive.Button.TonalButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -79,7 +85,8 @@
                 app:cornerRadius="16dp"
                 app:strokeWidth="0dp" />
         </com.google.android.material.button.MaterialButtonToggleGroup>
-
+        </HorizontalScrollView>
+        
         <FrameLayout
             android:id="@+id/selector_list_container"
             android:layout_width="match_parent"

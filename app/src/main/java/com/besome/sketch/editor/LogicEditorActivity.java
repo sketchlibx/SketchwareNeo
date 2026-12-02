@@ -29,6 +29,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Parcelable;
+import android.os.SystemClock;
 import android.os.Vibrator;
 import android.text.Editable;
 import android.text.InputType;
@@ -256,6 +257,8 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     private FrameLayout editorNotesOverlay;
     private boolean editorBlocksReady;
     private boolean editorBlocksLoadFailed;
+    private boolean eventLoadingDialogShown;
+    private Runnable delayedEventLoadingDialog;
     private boolean exitRequestedWhileLoading;
     private boolean exitSavePending;
     private ExecutorService eventSaveExecutor;
@@ -292,30 +295,52 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         return xmlFileNames;
     }
 
-    private void attachEventBlocks(ArrayList<BlockBean> eventBlocks) {
-        if (isFinishing() || (Build.VERSION.SDK_INT >= 17 && isDestroyed())) {
+    private void beginEventBlocksLoading() {
+        if (delayedEventLoadingDialog != null) handler.removeCallbacks(delayedEventLoadingDialog);
+        delayedEventLoadingDialog = () -> {
+            delayedEventLoadingDialog = null;
+            if (!editorBlocksReady && !isFinishing()
+                    && !(Build.VERSION.SDK_INT >= 17 && isDestroyed())) {
+                k();
+                eventLoadingDialogShown = true;
+            }
+        };
+        handler.postDelayed(delayedEventLoadingDialog, 350L);
+    }
+
+    private void finishEventBlocksLoading() {
+        if (delayedEventLoadingDialog != null) {
+            handler.removeCallbacks(delayedEventLoadingDialog);
+            delayedEventLoadingDialog = null;
+        }
+        if (eventLoadingDialogShown) {
+            eventLoadingDialogShown = false;
             h();
+        }
+    }
+
+    private void attachEventBlocks(ArrayList<BlockBean> eventBlocks, ArrayList<BlockBean> loadedSnapshot) {
+        if (isFinishing() || (Build.VERSION.SDK_INT >= 17 && isDestroyed())) {
+            finishEventBlocksLoading();
             return;
         }
         if (eventBlocks == null) {
+            loadedEventBlockBeans = new ArrayList<>();
             editorBlocksReady = true;
             loadedEventBlockCount = 0;
-            h();
+            finishEventBlocksLoading();
             updateEditorStatus();
             continuePendingExit();
             return;
         }
         loadedEventBlockCount = 0;
-        loadedEventBlockBeans = new ArrayList<>(eventBlocks.size());
-        for (BlockBean bean : eventBlocks) {
-            if (bean != null) loadedEventBlockBeans.add(bean.clone());
-        }
+        loadedEventBlockBeans = loadedSnapshot == null ? cloneBlockBeans(eventBlocks) : loadedSnapshot;
         if (eventBlocks.isEmpty()) {
             e(X);
             o.getRoot().k();
             o.b();
             editorBlocksReady = true;
-            h();
+            finishEventBlocksLoading();
             updateEditorStatus();
             updateBlockNotePositions();
             continuePendingExit();
@@ -330,11 +355,13 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             @Override
             public void run() {
                 if (isFinishing() || (Build.VERSION.SDK_INT >= 17 && isDestroyed())) {
-                    h();
+                    finishEventBlocksLoading();
                     return;
                 }
-                int end = Math.min(index + 8, eventBlocks.size());
-                while (index < end) {
+                int batchStart = index;
+                long frameStart = SystemClock.uptimeMillis();
+                while (index < eventBlocks.size()
+                        && (index < batchStart + 8 || SystemClock.uptimeMillis() - frameStart < 8L)) {
                     BlockBean bean = eventBlocks.get(index++);
                     if (eventName.equals("onTextChanged") && "getArg".equals(bean.opCode)
                             && "text".equals(bean.spec)) {
@@ -382,11 +409,13 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             @Override
             public void run() {
                 if (isFinishing() || (Build.VERSION.SDK_INT >= 17 && isDestroyed())) {
-                    h();
+                    finishEventBlocksLoading();
                     return;
                 }
-                int end = Math.min(index + 8, eventBlocks.size());
-                while (index < end) {
+                int batchStart = index;
+                long frameStart = SystemClock.uptimeMillis();
+                while (index < eventBlocks.size()
+                        && (index < batchStart + 8 || SystemClock.uptimeMillis() - frameStart < 8L)) {
                     BlockBean bean = eventBlocks.get(index++);
                     final int blockId;
                     try {
@@ -440,7 +469,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
                 o.getRoot().k();
                 o.b();
                 editorBlocksReady = true;
-                h();
+                finishEventBlocksLoading();
                 updateEditorStatus();
                 updateBlockNotePositions();
                 focusRequestedBlock();
@@ -5430,20 +5459,23 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
                 executorService.shutdownNow();
                 return;
             }
-            activity.k();
+            activity.beginEventBlocksLoading();
             executorService.execute(() -> {
                 ArrayList<BlockBean> eventBlocks = null;
+                ArrayList<BlockBean> loadedSnapshot = null;
                 RuntimeException loadError = null;
                 try {
                     LogicEditorActivity target = getActivity();
                     if (target != null) {
                         eventBlocks = jC.a(target.scId).a(target.M.getJavaName(), target.id + "_" + target.eventName);
+                        loadedSnapshot = target.cloneBlockBeans(eventBlocks);
                     }
                 } catch (RuntimeException error) {
                     loadError = error;
                 }
 
                 ArrayList<BlockBean> result = eventBlocks;
+                ArrayList<BlockBean> snapshotCopy = loadedSnapshot;
                 RuntimeException error = loadError;
                 LogicEditorActivity target = getActivity();
                 if (target != null) {
@@ -5452,14 +5484,15 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
                         if (current == null) return;
                         if (error != null) {
                             current.crashlytics.recordException(error);
+                            current.loadedEventBlockBeans = new ArrayList<>();
                             current.editorBlocksReady = true;
                             current.editorBlocksLoadFailed = true;
-                            current.h();
+                            current.finishEventBlocksLoading();
                             current.updateEditorStatus();
                             SketchwareUtil.toastError("Could not load blocks for this event");
                             current.continuePendingExit();
                         } else {
-                            current.attachEventBlocks(result);
+                            current.attachEventBlocks(result, snapshotCopy);
                         }
                     });
                 }

@@ -2214,8 +2214,8 @@ Please try again later"</string>
     <string name="design_drawer_menu_androidmanifest_subtitle">Modify AndroidManifest</string>
     <string name="design_drawer_menu_gradle">Gradle Manager</string>
     <string name="design_drawer_menu_gradle_subtitle">Modify build scripts and gradle settings</string>
-    <string name="design_drawer_menu_proguard">Code Protection</string>
-    <string name="design_drawer_menu_proguard_subtitle">R8 shrinking, obfuscation and StringFog</string>
+    <string name="design_drawer_menu_proguard">Code Shrinking Manager</string>
+    <string name="design_drawer_menu_proguard_subtitle">Minimize/obfuscate your app with R8/ProGuard</string>
     <string name="design_drawer_menu_stringfog">StringFog Manager</string>
     <string name="design_drawer_menu_stringfog_subtitle">Encrypt strings in your app at compilation time</string>
     <string name="design_drawer_menu_subtitle_editor_code">Edit any Java and XML file</string>
@@ -2232,7 +2232,7 @@ Please try again later"</string>
     <string name="code_shrinker_warning">Using R8/ProGuard might be risky to some extent. Make sure to provide a proper rules configuration file in order not to break your project.</string>
     <string name="code_shrinker_rules">Code Shrinker Rules</string>
     <string name="code_shrinker_configure_shrinker">Configure R8/ProGuard by editing the rules file. This step is necessary because without a proper configuration, ProGuard might break your project.</string>
-    <string name="code_shrinker_full_mode_def">Using this, you can configure specific local libs to be included in R8/ProGuarding process. (Note: Enabling this will ignore DEX files of the local libs you select and it will force Sketchware to compile them to dex, making compilation noticeably slower.)</string>
+    <string name="code_shrinker_full_mode_def">Choose local libraries to process with Full mode.</string>
     <string name="code_shrinker_generate_debug_files">Generate debug files</string>
     <string name="local_library_manager_dependency_example">
     E.g. org.ow2.asm:asm:9.5 or library.aar URL
@@ -2488,4 +2488,48 @@ Please try again later"</string>
     <string name="lottie_no_files_for_property">Add a Lottie JSON file to the project or collection first.</string>
 
     <string name="lottie_edit_animation">Edit animation</string>
+
+    <string name="common_word_full_mode">Full mode</string>
+    <string name="title_select_local_libraries">Select Local libraries</string>
+    <string name="msg_search_for_libraries">Search for libraries</string>
+    <string name="code_shrinking_full_mode_count">Full mode (%1$d selected)</string>
+    <string name="code_shrinking_full_mode_none">Full mode (none selected)</string>
+    <string name="code_shrinking_full_mode_note">Full mode rebuilds selected libraries instead of using their prebuilt DEX files. This can increase build time.</string>
+    <string name="code_shrinking_full_mode_empty">Add at least one local library before using Full mode.</string>
+    <string name="code_shrinking_full_mode_select_all">Select all</string>
+    <string name="code_shrinking_full_mode_clear">Clear</string>
+    <string name="code_shrinking_full_mode_selected_count">%1$d selected</string>
+    <string name="code_shrinking_section_protection">Protection</string>
+    <string name="code_shrinking_section_options">Options</string>
+    <string name="code_shrinking_section_obfuscation">Extra obfuscation</string>
+    <string name="code_shrinking_section_debug">Debugging</string>
+    <string name="code_shrinking_mode_title">Protection mode</string>
+    <string name="code_shrinking_disabled">Disabled</string>
+    <string name="code_shrinking_proguard">ProGuard</string>
+    <string name="code_shrinking_r8">R8</string>
+    <string name="code_shrinking_mode_hint_disabled">Build without applying shrinking or obfuscation.</string>
+    <string name="code_shrinking_mode_hint_proguard">Use ProGuard to remove unused code and rename symbols.</string>
+    <string name="code_shrinking_mode_hint_r8">Use R8 for code removal, renaming and bytecode optimization.</string>
+    <string name="code_shrinking_rules">Rules</string>
+    <string name="code_shrinking_rules_hint">Open the rules file to manage directives used by the selected shrinker.</string>
+    <string name="code_shrinking_rules_conflict">These rules may override the related switches: %1$s</string>
+    <string name="code_shrinking_shrink">Shrink</string>
+    <string name="code_shrinking_shrink_hint">Remove classes and members that are not required by the app.</string>
+    <string name="code_shrinking_obfuscate">Obfuscate</string>
+    <string name="code_shrinking_obfuscate_hint">Rename code symbols in the compiled application.</string>
+    <string name="code_shrinking_optimize">Optimize</string>
+    <string name="code_shrinking_optimize_hint">Apply additional bytecode optimizations. Check app behavior after enabling.</string>
+    <string name="code_shrinking_enable_stringfog">StringFog</string>
+    <string name="code_shrinking_stringfog_hint">Transform string constants during compilation.</string>
+    <string name="code_shrinking_debug">Debug mode</string>
+    <string name="code_shrinking_debug_hint">Write shrinker diagnostics and build details to the project debug log.</string>
+    <string name="code_shrinking_debug_note">Detailed logging may add time to builds, especially on slower storage.</string>
+    <string name="code_shrinking_keep_line_numbers">Keep Line Numbers</string>
+    <string name="code_shrinking_keep_line_numbers_hint">Retain source line mappings to make stack traces easier to read.</string>
+    <string name="code_shrinking_keep_rule_templates">Keep-rule templates</string>
+    <string name="code_shrinking_analyze_libraries">Analyze Libraries</string>
+    <string name="code_shrinking_load_failed">Could not load code shrinking settings.</string>
+    <string name="code_shrinking_save_failed">Could not save code shrinking settings.</string>
+    <string name="code_shrinking_no_templates">No keep-rule templates are available.</string>
+    <string name="code_shrinking_no_matching_libraries">No libraries found.</string>
 </resources>
