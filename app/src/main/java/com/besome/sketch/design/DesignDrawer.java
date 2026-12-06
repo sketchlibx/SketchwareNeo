@@ -7,6 +7,8 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.text.TextUtils;
 import android.util.AttributeSet;
+import android.util.Log;
+import android.util.SparseArray;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -15,6 +17,7 @@ import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -25,7 +28,11 @@ import com.google.android.material.shape.MaterialShapeDrawable;
 import com.google.android.material.shape.MaterialShapeUtils;
 import com.google.android.material.shape.ShapeAppearanceModel;
 
+import java.util.List;
+
 import mod.hey.studios.util.Helper;
+import neo.sketchware.plugin.NeoDrawerEntry;
+import neo.sketchware.plugin.PluginManager;
 import pro.sketchware.R;
 import pro.sketchware.databinding.DesignDrawerItemBinding;
 import pro.sketchware.utility.SketchwareUtil;
@@ -33,6 +40,12 @@ import pro.sketchware.utility.ThemeUtils;
 import pro.sketchware.utility.UI;
 
 public class DesignDrawer extends LinearLayout {
+    private static final String TAG = "DesignDrawer";
+    private static final int MAX_PLUGIN_DRAWER_ENTRIES = 30;
+
+    private final SparseArray<NeoDrawerEntry> pluginActions = new SparseArray<>();
+    private LinearLayout pluginItemsContainer;
+
     @SuppressLint("NonConstantResourceId")
     private final View.OnClickListener drawerItemClickListener = v -> {
         Activity activity = (Activity) getContext();
@@ -86,7 +99,18 @@ public class DesignDrawer extends LinearLayout {
         } else if (id == R.id.item_collection_manager) {
             designActivity.toCollectionManager();
         } else {
-            throw new IllegalArgumentException("Invalid item id: " + id);
+            NeoDrawerEntry pluginEntry = pluginActions.get(id);
+            if (pluginEntry == null || pluginEntry.onClick() == null) {
+                Log.w(TAG, "Ignoring a drawer item with no registered action: " + id);
+                return;
+            }
+            try {
+                designActivity.closeDesignDrawer();
+                pluginEntry.onClick().onClick(designActivity);
+            } catch (Throwable error) {
+                Log.e(TAG, "Plugin drawer action failed: " + safeTitle(pluginEntry.title()), error);
+                Toast.makeText(designActivity, "This plugin could not open its tool. Check Plugin Diagnostics.", Toast.LENGTH_LONG).show();
+            }
         }
     };
 
@@ -125,13 +149,10 @@ public class DesignDrawer extends LinearLayout {
         scrollView.addView(content, new ViewGroup.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         UI.addSystemWindowInsetToPadding(scrollView, false, true, false, false);
-        
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(this, (v, insets) -> {
             int bottomInset = insets.getSystemWindowInsetBottom();
             int rightInset = insets.getSystemWindowInsetRight();
-            if (bottomInset > SketchwareUtil.dpToPx(150)) {
-                bottomInset = 0; 
-            }
+            if (bottomInset > SketchwareUtil.dpToPx(150)) bottomInset = 0;
             v.setPadding(0, 0, rightInset, bottomInset + SketchwareUtil.dpToPx(4));
             return insets;
         });
@@ -158,8 +179,62 @@ public class DesignDrawer extends LinearLayout {
         addDrawerItem(R.id.item_xml_command_manager, R.drawable.ic_mtrl_code, R.string.design_drawer_menu_title_xml_command, R.string.design_drawer_menu_description_xml_command, content);
         addDrawerItem(R.id.item_logcat_reader, R.drawable.ic_mtrl_article, R.string.design_drawer_menu_title_logcat_reader, R.string.design_drawer_menu_subtitle_logcat_reader, content);
 
+        pluginItemsContainer = new LinearLayout(getContext());
+        pluginItemsContainer.setOrientation(VERTICAL);
+        content.addView(pluginItemsContainer, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        refreshPluginEntries();
+
         addDrawerDivider(this);
         addDrawerItem(R.id.item_collection_manager, R.drawable.ic_mtrl_bookmark, R.string.design_drawer_menu_title_collection, R.string.design_drawer_menu_description_collection, this);
+    }
+
+    /** Refreshes installed plugin actions whenever the project tools drawer is opened. */
+    public void refreshPluginEntries() {
+        if (pluginItemsContainer == null) return;
+        pluginItemsContainer.removeAllViews();
+        pluginActions.clear();
+
+        List<NeoDrawerEntry> entries;
+        try {
+            entries = PluginManager.getDrawerEntries();
+        } catch (Throwable error) {
+            Log.e(TAG, "Unable to read plugin drawer entries", error);
+            pluginItemsContainer.setVisibility(GONE);
+            return;
+        }
+        if (entries == null || entries.isEmpty()) {
+            pluginItemsContainer.setVisibility(GONE);
+            return;
+        }
+
+        pluginItemsContainer.setVisibility(VISIBLE);
+        addDrawerSubheaderItem("Plugins", pluginItemsContainer, true);
+        int added = 0;
+        for (NeoDrawerEntry entry : entries) {
+            if (entry == null || entry.onClick() == null) continue;
+            String title = safeTitle(entry.title());
+            if (title.isEmpty()) continue;
+            if (added >= MAX_PLUGIN_DRAWER_ENTRIES) break;
+
+            String description = safeDescription(entry.description());
+            int viewId = View.generateViewId();
+            int icon = entry.iconResId() > 0 ? entry.iconResId() : android.R.drawable.ic_menu_info_details;
+            DrawerItem item = new DrawerItem(getContext());
+            try {
+                item.setContent(icon, title, description);
+            } catch (Throwable invalidIcon) {
+                item.setContent(android.R.drawable.ic_menu_info_details, title, description);
+            }
+            item.setOnClickListener(viewId, drawerItemClickListener);
+            pluginItemsContainer.addView(item, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            pluginActions.put(viewId, entry);
+            added++;
+        }
+
+        if (added == 0) {
+            pluginItemsContainer.setVisibility(GONE);
+            pluginItemsContainer.removeAllViews();
+        }
     }
 
     @Override
@@ -200,23 +275,26 @@ public class DesignDrawer extends LinearLayout {
     }
 
     private void addDrawerSubheaderItem(@StringRes int subheaderResId, ViewGroup view) {
+        addDrawerSubheaderItem(getContext().getString(subheaderResId), view, false);
+    }
+
+    private void addDrawerSubheaderItem(String text, ViewGroup view, boolean compact) {
         TextView subheader = new TextView(getContext());
         subheader.setEllipsize(TextUtils.TruncateAt.END);
         subheader.setGravity(Gravity.CENTER_VERTICAL);
-        subheader.setText(subheaderResId);
-        
+        subheader.setText(text);
+
         TypedValue typedValue = new TypedValue();
         getContext().getTheme().resolveAttribute(R.attr.textAppearanceLabelLarge, typedValue, true);
         subheader.setTextAppearance(getContext(), typedValue.resourceId);
-        
         subheader.setTextColor(ThemeUtils.getColor(getContext(), R.attr.colorPrimary));
-        
+
         LayoutParams textLp = new LayoutParams(LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        textLp.topMargin = SketchwareUtil.dpToPx(16);
-        textLp.bottomMargin = SketchwareUtil.dpToPx(8);
+        textLp.topMargin = SketchwareUtil.dpToPx(compact ? 12 : 16);
+        textLp.bottomMargin = SketchwareUtil.dpToPx(compact ? 6 : 8);
         textLp.setMarginStart(SketchwareUtil.dpToPx(20));
         subheader.setLayoutParams(textLp);
-        view.addView(subheader);
+        view.addView(subheader, 0);
     }
 
     private void addDrawerDivider(ViewGroup view) {
@@ -228,6 +306,20 @@ public class DesignDrawer extends LinearLayout {
         dividerLp.bottomMargin = SketchwareUtil.dpToPx(8);
         divider.setLayoutParams(dividerLp);
         view.addView(divider);
+    }
+
+    private String safeTitle(String value) {
+        if (value == null) return "";
+        String title = value.trim();
+        if (title.length() > 80) title = title.substring(0, 80);
+        return title;
+    }
+
+    private String safeDescription(String value) {
+        if (value == null) return "";
+        String description = value.trim();
+        if (description.length() > 140) description = description.substring(0, 140);
+        return description;
     }
 
     private static class DrawerItem extends LinearLayout {
