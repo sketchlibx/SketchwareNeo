@@ -33,6 +33,8 @@ public class PluginListAdapter extends RecyclerView.Adapter<PluginListAdapter.Vi
     private final OnDeleteClickListener deleteClickListener;
     private final OnToggleListener toggleListener;
 
+    private String currentQuery = "";
+
     public PluginListAdapter(List<PluginManager.PluginInfo> items, OnDeleteClickListener deleteClickListener, OnToggleListener toggleListener) {
         if (items != null) {
             this.allItems.addAll(items);
@@ -45,12 +47,11 @@ public class PluginListAdapter extends RecyclerView.Adapter<PluginListAdapter.Vi
     public void update(List<PluginManager.PluginInfo> newItems) {
         allItems.clear();
         allItems.addAll(newItems);
-        visibleItems.clear();
-        visibleItems.addAll(newItems);
-        notifyDataSetChanged();
+        filter(currentQuery);
     }
 
     public void filter(String query) {
+        currentQuery = query;
         visibleItems.clear();
         if (query == null || query.trim().isEmpty()) {
             visibleItems.addAll(allItems);

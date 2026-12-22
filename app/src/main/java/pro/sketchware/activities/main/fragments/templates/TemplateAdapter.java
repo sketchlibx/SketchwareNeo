@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import neo.sketchware.marketplace.MarketplaceDateFormatter;
 import pro.sketchware.R;
 
 final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder> {
@@ -70,13 +71,21 @@ final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder>
             holder.official.setTextColor(MaterialColors.getColor(holder.itemView, R.attr.colorOnCoolGreenContainer));
         }
         holder.category.setChipBackgroundColor(ColorStateList.valueOf(
-                MaterialColors.getColor(holder.itemView, R.attr.colorSurfaceContainerHigh)));
-        holder.category.setTextColor(MaterialColors.getColor(holder.itemView, R.attr.colorOnSurfaceVariant));
+                MaterialColors.getColor(holder.itemView, R.attr.colorSecondaryContainer)));
+        holder.category.setTextColor(MaterialColors.getColor(holder.itemView, R.attr.colorOnSecondaryContainer));
+        holder.category.setChipIconTint(ColorStateList.valueOf(
+                MaterialColors.getColor(holder.itemView, R.attr.colorOnSecondaryContainer)));
         String metadata = item.screenCount >= 0
                 ? item.screenCount + (item.screenCount == 1 ? " screen" : " screens") : "";
         holder.metadata.setText(metadata);
-        holder.metadata.setVisibility(metadata.isEmpty() ? View.GONE : View.VISIBLE);
+        holder.metadataRow.setVisibility(metadata.isEmpty() ? View.GONE : View.VISIBLE);
+        String updatedAt = MarketplaceDateFormatter.format(item.updatedAt);
+        holder.updatedAt.setText(updatedAt.isEmpty() ? "" : "Updated " + updatedAt);
+        holder.updatedAt.setVisibility(updatedAt.isEmpty() ? View.GONE : View.VISIBLE);
         boolean hasDownloads = item.downloads >= 0;
+        boolean hasVersion = !item.version.isBlank();
+        holder.infoRow.setVisibility(hasDownloads || hasVersion ? View.VISIBLE : View.GONE);
+        holder.versionSeparator.setVisibility(hasDownloads && hasVersion ? View.VISIBLE : View.GONE);
         holder.downloadsIcon.setVisibility(hasDownloads ? View.VISIBLE : View.GONE);
         holder.downloadCount.setVisibility(hasDownloads ? View.VISIBLE : View.GONE);
         if (hasDownloads) {
@@ -92,27 +101,10 @@ final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder>
             Glide.with(holder.icon).clear(holder.icon);
             holder.icon.setImageResource(R.drawable.ic_mtrl_dashboard);
         }
-        String screenshotUrl = item.screenshots.isEmpty() ? "" : item.screenshots.get(0);
-        ViewGroup.LayoutParams mediaParams = holder.mediaHeader.getLayoutParams();
-        mediaParams.height = screenshotUrl.isBlank() ? dp(holder.itemView, 72) : dp(holder.itemView, 132);
-        holder.mediaHeader.setLayoutParams(mediaParams);
-        if (!screenshotUrl.isBlank()) {
-            holder.previewCard.setVisibility(View.VISIBLE);
-            holder.preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            Glide.with(holder.preview).load(screenshotUrl).fitCenter().override(280, 496)
-                    .placeholder(R.drawable.ic_mtrl_preview).error(R.drawable.ic_mtrl_preview).into(holder.preview);
-        } else {
-            holder.previewCard.setVisibility(View.GONE);
-            Glide.with(holder.preview).clear(holder.preview);
-        }
         holder.itemView.setOnClickListener(v -> { if (click != null) click.onClick(item); });
     }
 
     @Override public int getItemCount() { return items.size(); }
-
-    private static int dp(View view, float value) {
-        return Math.round(view.getResources().getDisplayMetrics().density * value);
-    }
 
     private static String formatCount(long count) {
         if (count >= 1_000_000) return String.format(Locale.ROOT, "%.1fM", count / 1_000_000d);
@@ -122,12 +114,12 @@ final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder>
 
     static final class Holder extends RecyclerView.ViewHolder {
         final ImageView icon;
-        final ImageView preview;
-        final View previewCard;
-        final View mediaHeader;
         final TextView title;
         final TextView description;
         final TextView metadata;
+        final View infoRow;
+        final View versionSeparator;
+        final View metadataRow;
         final ImageView downloadsIcon;
         final TextView downloadCount;
         final Chip category;
@@ -135,15 +127,16 @@ final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder>
         final TextView version;
         final TextView featured;
         final TextView official;
+        final TextView updatedAt;
         Holder(View itemView) {
             super(itemView);
             icon = itemView.findViewById(R.id.template_icon);
-            preview = itemView.findViewById(R.id.template_preview);
-            previewCard = itemView.findViewById(R.id.template_preview_card);
-            mediaHeader = itemView.findViewById(R.id.template_media_header);
             title = itemView.findViewById(R.id.template_title);
             description = itemView.findViewById(R.id.template_description);
             metadata = itemView.findViewById(R.id.template_metadata);
+            infoRow = itemView.findViewById(R.id.template_info_row);
+            versionSeparator = itemView.findViewById(R.id.template_version_separator);
+            metadataRow = itemView.findViewById(R.id.template_metadata_row);
             downloadsIcon = itemView.findViewById(R.id.template_download_icon);
             downloadCount = itemView.findViewById(R.id.template_download_count);
             category = itemView.findViewById(R.id.template_category);
@@ -151,6 +144,7 @@ final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder>
             version = itemView.findViewById(R.id.template_version);
             featured = itemView.findViewById(R.id.template_featured);
             official = itemView.findViewById(R.id.template_official);
+            updatedAt = itemView.findViewById(R.id.template_updated);
         }
     }
 }

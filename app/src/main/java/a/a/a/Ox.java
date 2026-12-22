@@ -448,7 +448,8 @@ public class Ox {
         k(widgetTag, viewBean);
         int parentViewType = viewBean.parentType;
         if (!viewBean.convert.equals("include")) {
-            if (parentViewType == ViewBean.VIEW_TYPE_LAYOUT_LINEAR) {
+            if (parentViewType == ViewBean.VIEW_TYPE_LAYOUT_LINEAR
+                    || parentViewType == ViewBeans.VIEW_TYPE_LAYOUT_RADIOGROUP) {
                 writeLayoutGravity(widgetTag, viewBean);
                 int weight = viewBean.layout.weight;
                 if (weight > 0 && !toNotAdd.contains("android:layout_weight") && !injectHandler.contains("layout_weight")) {

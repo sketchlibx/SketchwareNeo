@@ -1,6 +1,7 @@
 package neo.sketchware.plugin.ui;
 
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -17,6 +18,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.appbar.MaterialToolbar;
@@ -32,10 +34,10 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import neo.sketchware.marketplace.MarketplaceDateFormatter;
 import neo.sketchware.plugin.PluginManager;
 import neo.sketchware.plugin.marketplace.PluginCatalogItem;
 import neo.sketchware.plugin.marketplace.PluginMarketplaceRepository;
@@ -59,6 +61,7 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
     private int sortMode = 0;
     private boolean loading = false;
     private boolean installing = false;
+    private boolean refreshPending = false;
     private int catalogRequestId = 0;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final List<PluginCatalogItem> catalogItems = new ArrayList<>();
@@ -96,7 +99,7 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
         stateAction.setOnClickListener(v -> runDefaultStateAction());
         View importPlugin = findViewById(R.id.marketplace_import_fab);
         if (importPlugin != null) importPlugin.setOnClickListener(v -> openPluginPicker());
-        loadCatalog();
+        loadCatalog(false);
     }
 
     @Override
@@ -108,21 +111,24 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
     @Override
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
         if (item.getItemId() == R.id.action_marketplace_refresh) {
-            loadCatalog();
+            loadCatalog(true);
             return true;
         }
         return super.onOptionsItemSelected(item);
     }
 
-    private void loadCatalog() {
-        if (loading || installing) return;
+    private void loadCatalog(boolean forceRefresh) {
+        if (installing || loading) {
+            if (forceRefresh) refreshPending = true;
+            return;
+        }
         String url = PluginMarketplaceRepository.DEFAULT_CATALOG_URL;
         loading = true;
         int requestId = ++catalogRequestId;
         showState("Loading catalog…", "Fetching and validating catalog metadata.", "", true);
         executor.execute(() -> {
             try {
-                List<PluginCatalogItem> loaded = PluginMarketplaceRepository.fetchCatalog(getApplicationContext(), url);
+                List<PluginCatalogItem> loaded = PluginMarketplaceRepository.fetchCatalog(getApplicationContext(), url, forceRefresh);
                 List<PluginManager.PluginInfo> installedSnapshot = PluginManager.getInstalledPluginInfos(getApplicationContext());
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || requestId != catalogRequestId) return;
@@ -134,12 +140,17 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
                     sortItems();
                     applyFilter();
                     if (loaded.isEmpty()) showState("No extensions published", "The catalog is valid but currently contains no plugin entries.", "Refresh catalog", false);
+                    runPendingRefresh();
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || requestId != catalogRequestId) return;
                     loading = false;
-                    showState("Catalog unavailable", readableError(e), "Retry", false);
+                    if (refreshPending) {
+                        runPendingRefresh();
+                    } else {
+                        showState("Catalog unavailable", readableError(e), "Retry", false);
+                    }
                 });
             }
         });
@@ -163,6 +174,7 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
         categories.setSelectionRequired(true);
         List<String> names = new ArrayList<>();
         names.add("All");
+        names.add("Installed");
         for (PluginCatalogItem item : catalogItems) {
             if (item.category() != null && !item.category().isBlank() && !names.contains(item.category())) names.add(item.category());
         }
@@ -186,16 +198,18 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
     }
 
     private void updateCategoryChipStyles() {
-        int selectedBackground = com.google.android.material.color.MaterialColors.getColor(categories, R.attr.colorSecondaryContainer);
-        int selectedText = com.google.android.material.color.MaterialColors.getColor(categories, R.attr.colorOnSecondaryContainer);
-        int idleBackground = com.google.android.material.color.MaterialColors.getColor(categories, R.attr.colorSurfaceContainerHigh);
-        int idleText = com.google.android.material.color.MaterialColors.getColor(categories, R.attr.colorOnSurfaceVariant);
+        int selectedBackground = MaterialColors.getColor(categories, R.attr.colorSecondaryContainer);
+        int selectedText = MaterialColors.getColor(categories, R.attr.colorOnSecondaryContainer);
+        int idleBackground = MaterialColors.getColor(categories, R.attr.colorSurfaceContainerHigh);
+        int idleText = MaterialColors.getColor(categories, R.attr.colorOnSurfaceVariant);
         for (int i = 0; i < categories.getChildCount(); i++) {
             View child = categories.getChildAt(i);
             if (child instanceof Chip) {
                 Chip chip = (Chip) child;
-                chip.setChipBackgroundColor(android.content.res.ColorStateList.valueOf(chip.isChecked() ? selectedBackground : idleBackground));
+                chip.setChipBackgroundColor(ColorStateList.valueOf(chip.isChecked() ? selectedBackground : idleBackground));
                 chip.setTextColor(chip.isChecked() ? selectedText : idleText);
+                chip.setCheckedIconVisible(true);
+                chip.setCheckedIconTint(ColorStateList.valueOf(selectedText));
             }
         }
     }
@@ -226,7 +240,7 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
     }
 
     private void showSortMenu(View anchor) {
-        String[] options = {"Name (A–Z)", "Name (Z–A)", "Rating", "Downloads", "Version"};
+        String[] options = {"Name (A–Z)", "Name (Z–A)", "Rating", "Downloads", "Version", "Recently updated"};
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Sort extensions")
                 .setSingleChoiceItems(options, sortMode, (dialog, which) -> {
@@ -255,6 +269,14 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
                 return aMissing ? 0 : Long.compare(b.downloads(), a.downloads());
             };
             case 4 -> comparator = (a, b) -> PluginVersionUtils.compareVersions(b.version(), a.version());
+            case 5 -> comparator = (a, b) -> {
+                long aUpdated = MarketplaceDateFormatter.parseMillis(a.updatedAt());
+                long bUpdated = MarketplaceDateFormatter.parseMillis(b.updatedAt());
+                if (aUpdated < 0L && bUpdated < 0L) return String.CASE_INSENSITIVE_ORDER.compare(a.name(), b.name());
+                if (aUpdated < 0L) return 1;
+                if (bUpdated < 0L) return -1;
+                return Long.compare(bUpdated, aUpdated);
+            };
             default -> comparator = Comparator.comparing(PluginCatalogItem::name, String.CASE_INSENSITIVE_ORDER);
         }
         catalogItems.sort(comparator);
@@ -262,7 +284,13 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
     }
 
     private void runDefaultStateAction() {
-        loadCatalog();
+        loadCatalog(true);
+    }
+
+    private void runPendingRefresh() {
+        if (!refreshPending || installing || isFinishing() || isDestroyed()) return;
+        refreshPending = false;
+        loadCatalog(true);
     }
 
     @Override
@@ -300,7 +328,7 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
                 if (!item.minHostVersion().isBlank() && PluginVersionUtils.compareVersions(BuildConfig.VERSION_NAME, item.minHostVersion()) < 0) {
                     throw new IllegalStateException("This extension requires Sketchware Neo " + item.minHostVersion() + " or later");
                 }
-                java.io.File downloaded = PluginMarketplaceRepository.downloadAndVerify(getApplicationContext(), item);
+                File downloaded = PluginMarketplaceRepository.downloadAndVerify(getApplicationContext(), item);
                 result = PluginManager.installAndLoad(getApplicationContext(), downloaded, item.pluginId(), item.apiVersion(), item.version());
                 if (!result.success()) failure = result.error();
             } catch (Exception e) {
@@ -321,6 +349,7 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
                 } else {
                     showState("Installation failed", finalFailure == null ? "Unknown installation error" : finalFailure, "Retry", false);
                     stateAction.setOnClickListener(v -> installItem(item));
+                    runPendingRefresh();
                 }
             });
         });
@@ -331,7 +360,7 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
         int requestId = ++catalogRequestId;
         executor.execute(() -> {
             try {
-                List<PluginCatalogItem> loaded = PluginMarketplaceRepository.fetchCatalog(getApplicationContext(), url);
+                List<PluginCatalogItem> loaded = PluginMarketplaceRepository.fetchCatalog(getApplicationContext(), url, true);
                 List<PluginManager.PluginInfo> installedSnapshot = PluginManager.getInstalledPluginInfos(getApplicationContext());
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || requestId != catalogRequestId) return;
@@ -345,12 +374,17 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
                     if (loaded.isEmpty()) {
                         showState("No extensions published", "The catalog is valid but currently contains no plugin entries.", "Refresh catalog", false);
                     }
+                    runPendingRefresh();
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed() && requestId == catalogRequestId) {
                         loading = false;
-                        showState("Installed; catalog refresh failed", readableError(e), "Retry", false);
+                        if (refreshPending) {
+                            runPendingRefresh();
+                        } else {
+                            showState("Installed; catalog refresh failed", readableError(e), "Retry", false);
+                        }
                     }
                 });
             }
@@ -380,7 +414,7 @@ public final class ManagePluginsActivity extends PaletteAwareAppCompatActivity i
                 loading = false;
                 if (result != null && result.success()) {
                     Snackbar.make(recyclerView, "Plugin installed: " + result.pluginId(), Snackbar.LENGTH_LONG).show();
-                    loadCatalog();
+                    loadCatalog(true);
                 } else {
                     showState("Plugin import failed", result == null || result.error() == null ? "The plugin could not be installed." : result.error(), "Retry", false);
                 }

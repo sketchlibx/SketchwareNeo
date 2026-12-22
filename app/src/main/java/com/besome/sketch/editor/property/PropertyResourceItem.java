@@ -2,8 +2,6 @@ package com.besome.sketch.editor.property;
 
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.text.Editable;
 import android.util.Xml;
@@ -46,14 +44,11 @@ import mod.hey.studios.util.Helper;
 import pro.sketchware.R;
 import pro.sketchware.databinding.ImagePickerItemBinding;
 import pro.sketchware.databinding.SearchWithRecyclerViewBinding;
-import pro.sketchware.utility.FilePathUtil;
+import pro.sketchware.utility.DrawablePreview;
 import pro.sketchware.utility.FileUtil;
-import pro.sketchware.utility.SvgUtils;
 
 public class PropertyResourceItem extends RelativeLayout implements View.OnClickListener {
 
-    private final SvgUtils svgUtils;
-    private final FilePathUtil fpu = new FilePathUtil();
     private final Map<String, View> imageCache = new HashMap<>();
 
     public String a;
@@ -75,8 +70,6 @@ public class PropertyResourceItem extends RelativeLayout implements View.OnClick
         super(context);
         d = false;
         a = str;
-        svgUtils = new SvgUtils(context);
-        svgUtils.initImageLoader();
         a(context, z, z2);
     }
 
@@ -134,6 +127,7 @@ public class PropertyResourceItem extends RelativeLayout implements View.OnClick
 
         c = normalized;
         str = normalized;
+        g.setBackground(null);
         f.setText(normalized);
         if (jC.d(a).h(str) == ProjectResourceBean.PROJECT_RES_TYPE_RESOURCE) {
             int resourceId = getContext().getResources().getIdentifier(str, "drawable", getContext().getPackageName());
@@ -153,17 +147,8 @@ public class PropertyResourceItem extends RelativeLayout implements View.OnClick
         File file = resolveDrawableFile(str);
         if (file != null && file.exists()) {
             if (file.getName().endsWith(".xml")) {
-                if (isVectorXml(file)) {
-                    try {
-                        new VectorDrawableLoader().setImageVectorFromFile(g, file.getAbsolutePath());
-                    } catch (Exception vectorError) {
-                        String drawableName = file.getName().replaceFirst("\\.xml$", "");
-                        svgUtils.loadImage(g, fpu.getSvgFullPath(a, drawableName));
-                    }
-                } else {
-                    Drawable preview = inflateShapeDrawable(file);
-                    if (preview != null) g.setImageDrawable(preview);
-                    else g.setImageResource(R.drawable.ic_remove_grey600_24dp);
+                if (!DrawablePreview.load(g, file)) {
+                    g.setImageResource(R.drawable.ic_remove_grey600_24dp);
                 }
                 return;
             }
@@ -414,111 +399,6 @@ public class PropertyResourceItem extends RelativeLayout implements View.OnClick
         return shapeNames;
     }
 
-    private Drawable inflateShapeDrawable(File file) {
-        if (file == null || !file.exists() || file.length() == 0) return null;
-        try (java.io.FileInputStream inputStream = new java.io.FileInputStream(file)) {
-            org.xmlpull.v1.XmlPullParser parser = Xml.newPullParser();
-            parser.setInput(inputStream, null);
-            int eventType = parser.getEventType();
-            while (eventType != org.xmlpull.v1.XmlPullParser.START_TAG) {
-                if (eventType == org.xmlpull.v1.XmlPullParser.END_DOCUMENT) return null;
-                eventType = parser.next();
-            }
-            try {
-                Drawable drawable = Drawable.createFromXml(getResources(), parser, getContext().getTheme());
-                if (drawable != null) return drawable;
-            } catch (Exception ignored) {
-                // Project drawable XML may reference colors that are not compiled into the editor APK.
-            }
-        } catch (Exception ignored) {
-            // Fall back to the lightweight renderer for common project shape XML.
-        }
-        return buildShapePreviewDrawable(file);
-    }
-
-    private Drawable buildShapePreviewDrawable(File file) {
-        if (file == null || !file.exists()) return null;
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(Color.parseColor("#DCE3F2"));
-        try (java.io.FileInputStream inputStream = new java.io.FileInputStream(file)) {
-            org.xmlpull.v1.XmlPullParser parser = Xml.newPullParser();
-            parser.setInput(inputStream, null);
-            int eventType = parser.getEventType();
-            boolean sawShape = false;
-            while (eventType != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
-                if (eventType == org.xmlpull.v1.XmlPullParser.START_TAG) {
-                    String tag = parser.getName();
-                    if (KNOWN_SHAPE_ROOT_TAGS.contains(tag)) sawShape = true;
-                    if ("shape".equals(tag)) {
-                        sawShape = true;
-                        String shape = parser.getAttributeValue("http://schemas.android.com/apk/res/android", "shape");
-                        if ("oval".equals(shape)) drawable.setShape(GradientDrawable.OVAL);
-                        else if ("line".equals(shape)) drawable.setShape(GradientDrawable.LINE);
-                        else drawable.setShape(GradientDrawable.RECTANGLE);
-                    } else if ("solid".equals(tag)) {
-                        Integer color = parseDrawableColor(parser.getAttributeValue("http://schemas.android.com/apk/res/android", "color"));
-                        if (color != null) drawable.setColor(color);
-                    } else if ("corners".equals(tag)) {
-                        float radius = parseDrawableDimension(parser.getAttributeValue("http://schemas.android.com/apk/res/android", "radius"), 0f);
-                        float tl = parseDrawableDimension(parser.getAttributeValue("http://schemas.android.com/apk/res/android", "topLeftRadius"), radius);
-                        float tr = parseDrawableDimension(parser.getAttributeValue("http://schemas.android.com/apk/res/android", "topRightRadius"), radius);
-                        float br = parseDrawableDimension(parser.getAttributeValue("http://schemas.android.com/apk/res/android", "bottomRightRadius"), radius);
-                        float bl = parseDrawableDimension(parser.getAttributeValue("http://schemas.android.com/apk/res/android", "bottomLeftRadius"), radius);
-                        drawable.setCornerRadii(new float[]{tl, tl, tr, tr, br, br, bl, bl});
-                    } else if ("stroke".equals(tag)) {
-                        int width = Math.max(1, Math.round(parseDrawableDimension(
-                                parser.getAttributeValue("http://schemas.android.com/apk/res/android", "width"), 1f)));
-                        Integer color = parseDrawableColor(parser.getAttributeValue("http://schemas.android.com/apk/res/android", "color"));
-                        if (color != null) drawable.setStroke(width, color);
-                    } else if ("gradient".equals(tag)) {
-                        Integer start = parseDrawableColor(parser.getAttributeValue("http://schemas.android.com/apk/res/android", "startColor"));
-                        Integer end = parseDrawableColor(parser.getAttributeValue("http://schemas.android.com/apk/res/android", "endColor"));
-                        String orientation = parser.getAttributeValue("http://schemas.android.com/apk/res/android", "orientation");
-                        if (start != null && end != null) {
-                            GradientDrawable.Orientation gradientOrientation = "top_bottom".equals(orientation)
-                                    ? GradientDrawable.Orientation.TOP_BOTTOM : GradientDrawable.Orientation.LEFT_RIGHT;
-                            drawable.setOrientation(gradientOrientation);
-                            drawable.setColors(new int[]{start, end});
-                        }
-                    }
-                }
-                eventType = parser.next();
-            }
-            return sawShape ? drawable : null;
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    private Integer parseDrawableColor(String value) {
-        if (value == null || value.trim().isEmpty()) return null;
-        String color = value.trim();
-        try {
-            if (color.startsWith("#")) return Color.parseColor(color);
-            if (color.startsWith("@android:color/")) {
-                String name = color.substring("@android:color/".length());
-                int id = getResources().getIdentifier(name, "color", "android");
-                if (id != 0) return getResources().getColor(id, getContext().getTheme());
-            } else if (color.startsWith("@color/")) {
-                int id = getResources().getIdentifier(color.substring("@color/".length()), "color", getContext().getPackageName());
-                if (id != 0) return getResources().getColor(id, getContext().getTheme());
-            }
-        } catch (Exception ignored) { }
-        return null;
-    }
-
-    private float parseDrawableDimension(String value, float fallback) {
-        if (value == null || value.trim().isEmpty()) return fallback;
-        String number = value.trim().replaceAll("(?i)(dp|dip|sp|px)$", "");
-        try {
-            float parsed = Float.parseFloat(number);
-            if (value.endsWith("dp") || value.endsWith("dip")) return wB.a(getContext(), parsed);
-            return parsed;
-        } catch (NumberFormatException ignored) {
-            return fallback;
-        }
-    }
-
     private boolean isVectorXml(File file) {
         return "vector".equals(readRootTag(file));
     }
@@ -685,20 +565,8 @@ public class PropertyResourceItem extends RelativeLayout implements View.OnClick
                 File file = resolveDrawableFile(image);
                 if (file != null && file.exists()) {
                     if (file.getName().endsWith(".xml")) {
-                        if (isVectorXml(file)) {
-                            try {
-                                new VectorDrawableLoader().setImageVectorFromFile(imageView, file.getAbsolutePath());
-                            } catch (Exception vectorError) {
-                                String drawableName = file.getName().replaceFirst("\\.xml$", "");
-                                svgUtils.loadImage(imageView, fpu.getSvgFullPath(a, drawableName));
-                            }
-                        } else {
-                            Drawable shapeDrawable = inflateShapeDrawable(file);
-                            if (shapeDrawable != null) {
-                                imageView.setImageDrawable(shapeDrawable);
-                            } else {
-                                imageView.setImageResource(R.drawable.ic_remove_grey600_24dp);
-                            }
+                        if (!DrawablePreview.load(imageView, file)) {
+                            imageView.setImageResource(R.drawable.ic_remove_grey600_24dp);
                         }
                     } else {
                         Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".provider", file);

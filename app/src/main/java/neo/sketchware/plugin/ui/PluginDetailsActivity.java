@@ -49,6 +49,7 @@ import a.a.a.yB;
 import a.a.a.jC;
 import com.besome.sketch.design.DesignActivity;
 import mod.hey.studios.project.ProjectTracker;
+import neo.sketchware.marketplace.MarketplaceDateFormatter;
 import neo.sketchware.plugin.NeoEditorAction;
 import neo.sketchware.plugin.PluginManager;
 import neo.sketchware.plugin.marketplace.PluginCatalogItem;
@@ -172,8 +173,9 @@ public final class PluginDetailsActivity extends PaletteAwareAppCompatActivity {
                 && (isBlank(minHostVersion) || PluginVersionUtils.compareVersions(BuildConfig.VERSION_NAME, minHostVersion) >= 0);
         compatibility += compatible ? "\nCompatible with this app version." : "\nThis extension is not compatible with the current app version.";
         addSection("Compatibility", compatibility);
-        if (catalogItem != null && !isBlank(catalogItem.updatedAt())) {
-            addSection("Last updated", catalogItem.updatedAt());
+        if (catalogItem != null) {
+            String updatedAt = MarketplaceDateFormatter.format(catalogItem.updatedAt());
+            if (!updatedAt.isBlank()) addSection("Last updated", updatedAt);
         }
 
         List<String> features = catalogItem != null ? catalogItem.features() : installedInfo.features();

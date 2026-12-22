@@ -32,6 +32,8 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.listitem.ListItemCardView;
+import com.google.android.material.shape.ShapeAppearanceModel;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -232,7 +234,7 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
                 ? R.string.code_shrinking_mode_hint_proguard
                 : R.string.code_shrinking_mode_hint_disabled);
 
-        binding.optionsSection.setVisibility(View.VISIBLE);
+        renderModeVisibility(enabled, useR8);
         setCheckedIfChanged(binding.shrinkSwitch, state.shrinkEnabled);
         setCheckedIfChanged(binding.obfuscateSwitch, state.obfuscateEnabled);
         setCheckedIfChanged(binding.optimizeSwitch, state.optimizeEnabled);
@@ -244,6 +246,26 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         updateFullModeTitle(state.fullModeLibraries.size());
         renderRuleWarnings(state.conflicts);
         updatingUi = false;
+    }
+
+    private void renderModeVisibility(boolean enabled, boolean useR8) {
+        int shrinkerVisibility = enabled ? View.VISIBLE : View.GONE;
+        boolean showDebugFiles = enabled && !useR8;
+
+        binding.optionsSection.setVisibility(shrinkerVisibility);
+        binding.debugHeader.setVisibility(shrinkerVisibility);
+        binding.keepLinesRow.setVisibility(shrinkerVisibility);
+        binding.debugRow.setVisibility(showDebugFiles ? View.VISIBLE : View.GONE);
+
+        ShapeAppearanceModel keepLinesShape = ShapeAppearanceModel.builder(this,
+                showDebugFiles ? R.style.ShapeAppearance_CodeShrinking_Last
+                        : R.style.ShapeAppearance_CodeShrinking_Single, 0).build();
+        ((ListItemCardView) binding.keepLinesRow.getChildAt(0))
+                .setShapeAppearanceModel(keepLinesShape);
+        ViewGroup.MarginLayoutParams params =
+                (ViewGroup.MarginLayoutParams) binding.keepLinesRow.getLayoutParams();
+        params.topMargin = dp(showDebugFiles ? 3 : 8);
+        binding.keepLinesRow.setLayoutParams(params);
     }
 
     private void applyProtectionButtonColors(int selectedId) {

@@ -102,12 +102,8 @@ public class MainDrawer extends NavigationView {
         profileName = headerView.findViewById(R.id.profile_name);
         profileEmail = headerView.findViewById(R.id.profile_email);
         profileAvatar = headerView.findViewById(R.id.profile_avatar);
-        ImageView profileExpand = headerView.findViewById(R.id.profile_expand);
-        View.OnClickListener openAccount = v -> openAccountSettings();
-        if (profileExpand != null) profileExpand.setOnClickListener(openAccount);
-        if (profileAvatar != null) profileAvatar.setOnClickListener(openAccount);
-        if (profileName != null) profileName.setOnClickListener(openAccount);
-        if (profileEmail != null) profileEmail.setOnClickListener(openAccount);
+        headerView.findViewById(R.id.profile_card)
+                .setOnClickListener(v -> openAccountSettings());
 
         View btnClose = headerView.findViewById(R.id.btn_close_drawer);
         if (btnClose != null) {
@@ -122,6 +118,7 @@ public class MainDrawer extends NavigationView {
 
         addHeaderView(headerView);
         inflateMenu(R.menu.main_drawer_menu);
+        setCheckedItem(R.id.nav_home);
         setNavigationItemSelectedListener(item -> {
             initializeSocialLinks(item.getItemId());
             initializeDrawerItems(item.getItemId());

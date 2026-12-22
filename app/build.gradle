@@ -308,7 +308,7 @@ android {
                 arguments "-DANDROID_STL=c++_shared"
             }
         }
-        versionCode = 206
+        versionCode = 212
         versionName = "1.0.1 Beta 1"
 
         buildConfigField("String", "GIT_HASH", "\"${gitCommitHash}\"")

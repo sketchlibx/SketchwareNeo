@@ -9,6 +9,8 @@ import org.w3c.dom.NodeList;
 
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -285,6 +287,9 @@ public class VectorDrawableParser {
     private final ArrayList<Path> paths = new ArrayList<>();
     private final ArrayList<ClipPath> clipPaths = new ArrayList<>();
 
+    private final Map<Element, Path> pathElements = new HashMap<>();
+    private Element rootElement;
+
     private ColorsEditorManager colors;
     private String colorsXmlPath = "";
 
@@ -307,6 +312,7 @@ public class VectorDrawableParser {
         groups.clear();
         paths.clear();
         clipPaths.clear();
+        pathElements.clear();
 
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
@@ -325,6 +331,7 @@ public class VectorDrawableParser {
             alpha = root.getAttribute("android:alpha");
             autoMirrored = root.getAttribute("android:autoMirrored");
 
+            rootElement = root;
             walk(root);
 
         } catch (Exception e) {
@@ -362,7 +369,9 @@ public class VectorDrawableParser {
             p.setTrimPathStart(el.getAttribute("android:trimPathStart"));
             p.setTrimPathEnd(el.getAttribute("android:trimPathEnd"));
             p.setTrimPathOffset(el.getAttribute("android:trimPathOffset"));
+            if (p.getFillColor().isEmpty()) p.setFillColor(readGradientColor(el));
             paths.add(p);
+            pathElements.put(el, p);
         } else if ("clip-path".equals(tag) || "clipPath".equals(tag)) {
             ClipPath cp = new ClipPath();
             cp.setName(el.getAttribute("android:name"));
@@ -410,6 +419,9 @@ public class VectorDrawableParser {
 
     private String normalizeColorForSvg(String c) {
         if (isEmpty(c)) return "";
+        if (c.matches("^#([A-Fa-f0-9]{4})$")) {
+            c = c.replaceAll("([A-Fa-f0-9])", "$1$1");
+        }
         if (c.matches("^#([A-Fa-f0-9]{8})$")) {
             String a = c.substring(1, 3);
             String rgb = c.substring(3);
@@ -429,22 +441,11 @@ public class VectorDrawableParser {
         return resolveColorForSvg(tint);
     }
 
-    private int dpToPx(int dp) {
-        return (int) (dp * SketchApplication
-                .getContext()
-                .getResources()
-                .getDisplayMetrics().density);
-    }
-
-    private String dpToPx(String dp) {
-        return String.valueOf(dpToPx(Integer.parseInt(dp.replaceAll("[^0-9]", ""))));
-    }
-
     public String toSvg() {
         StringBuilder svg = new StringBuilder();
 
-        String w = width.isEmpty() ? "150" : dpToPx(width);
-        String h = height.isEmpty() ? "150" : dpToPx(height);
+        String w = toPixels(width);
+        String h = toPixels(height);
         String vw = viewportWidth.isEmpty() ? "100" : viewportWidth;
         String vh = viewportHeight.isEmpty() ? "100" : viewportHeight;
 
@@ -462,67 +463,134 @@ public class VectorDrawableParser {
                 .append(vh)
                 .append("\">\n");
 
-        for (Path p : paths) {
-            svg.append("<path d=\"").append(p.getPathData()).append("\" ");
-
-            String tint = getResolvedTint();
-
-            String fill;
-            String stroke;
-
-            if (!isEmpty(tint)) {
-                fill = p.hasFill() ? tint : "none";
-                stroke = p.hasStroke() ? tint : "";
-            } else {
-                fill = p.getResolvedFillColor();
-                stroke = p.getResolvedStrokeColor();
-            }
-
-            if (!isEmpty(fill) && !"none".equals(fill)) {
-                svg.append("fill=\"").append(fill).append("\" ");
-                if (!p.getFillAlpha().isEmpty()) {
-                    svg.append("fill-opacity=\"").append(p.getFillAlpha()).append("\" ");
-                }
-            } else {
-                svg.append("fill=\"none\" ");
-            }
-
-            if (!isEmpty(stroke)) {
-                svg.append("stroke=\"").append(stroke).append("\" ");
-                if (!p.getStrokeWidth().isEmpty()) {
-                    svg
-                            .append("stroke-width=\"")
-                            .append(p.getStrokeWidth().replaceAll("[^0-9.]", ""))
-                            .append("\" ");
-                }
-                if (!p.getStrokeAlpha().isEmpty()) {
-                    svg.append("stroke-opacity=\"").append(p.getStrokeAlpha()).append("\" ");
-                }
-                if (!p.getStrokeLineCap().isEmpty()) {
-                    svg
-                            .append("stroke-linecap=\"")
-                            .append(p.getStrokeLineCap().toLowerCase())
-                            .append("\" ");
-                }
-                if (!p.getStrokeLineJoin().isEmpty()) {
-                    svg
-                            .append("stroke-linejoin=\"")
-                            .append(p.getStrokeLineJoin().toLowerCase())
-                            .append("\" ");
-                }
-                if (!p.getStrokeMiterLimit().isEmpty()) {
-                    svg
-                            .append("stroke-miterlimit=\"")
-                            .append(p.getStrokeMiterLimit())
-                            .append("\" ");
-                }
-            }
-
-            svg.append("/>\n");
-        }
-
+        appendChildren(svg, rootElement);
         svg.append("</svg>");
         return svg.toString();
+    }
+
+    private void appendChildren(StringBuilder svg, Element parent) {
+        NodeList children = parent.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (!(children.item(i) instanceof Element child)) continue;
+            if ("path".equals(child.getTagName())) {
+                appendPath(svg, pathElements.get(child));
+            } else if ("group".equals(child.getTagName())) {
+                appendGroup(svg, child);
+            }
+        }
+    }
+
+    private void appendGroup(StringBuilder svg, Element group) {
+        float pivotX = readFloat(group, "android:pivotX", 0);
+        float pivotY = readFloat(group, "android:pivotY", 0);
+        svg.append("<g transform=\"translate(")
+                .append(readFloat(group, "android:translateX", 0) + pivotX)
+                .append(' ')
+                .append(readFloat(group, "android:translateY", 0) + pivotY)
+                .append(") rotate(")
+                .append(readFloat(group, "android:rotation", 0))
+                .append(") scale(")
+                .append(readFloat(group, "android:scaleX", 1))
+                .append(' ')
+                .append(readFloat(group, "android:scaleY", 1))
+                .append(") translate(")
+                .append(-pivotX)
+                .append(' ')
+                .append(-pivotY)
+                .append(")\">\n");
+        appendChildren(svg, group);
+        svg.append("</g>\n");
+    }
+
+    private void appendPath(StringBuilder svg, Path p) {
+        if (p == null) return;
+        svg.append("<path d=\"").append(p.getPathData()).append("\" ");
+
+        String tint = getResolvedTint();
+
+        String fill;
+        String stroke;
+
+        if (!isEmpty(tint) && !"none".equals(tint)) {
+            fill = p.hasFill() ? tint : "none";
+            stroke = p.hasStroke() ? tint : "";
+        } else {
+            fill = p.getResolvedFillColor();
+            stroke = p.getResolvedStrokeColor();
+        }
+
+        if (!isEmpty(fill) && !"none".equals(fill)) {
+            svg.append("fill=\"").append(fill).append("\" ");
+            if (!p.getFillAlpha().isEmpty()) {
+                svg.append("fill-opacity=\"").append(p.getFillAlpha()).append("\" ");
+            }
+            if ("evenOdd".equals(p.getFillType())) {
+                svg.append("fill-rule=\"evenodd\" ");
+            }
+        } else {
+            svg.append("fill=\"none\" ");
+        }
+
+        if (!isEmpty(stroke)) {
+            svg.append("stroke=\"").append(stroke).append("\" ");
+            if (!p.getStrokeWidth().isEmpty()) {
+                svg
+                        .append("stroke-width=\"")
+                        .append(p.getStrokeWidth().replaceAll("[^0-9.]", ""))
+                        .append("\" ");
+            }
+            if (!p.getStrokeAlpha().isEmpty()) {
+                svg.append("stroke-opacity=\"").append(p.getStrokeAlpha()).append("\" ");
+            }
+            if (!p.getStrokeLineCap().isEmpty()) {
+                svg
+                        .append("stroke-linecap=\"")
+                        .append(p.getStrokeLineCap().toLowerCase())
+                        .append("\" ");
+            }
+            if (!p.getStrokeLineJoin().isEmpty()) {
+                svg
+                        .append("stroke-linejoin=\"")
+                        .append(p.getStrokeLineJoin().toLowerCase())
+                        .append("\" ");
+            }
+            if (!p.getStrokeMiterLimit().isEmpty()) {
+                svg
+                        .append("stroke-miterlimit=\"")
+                        .append(p.getStrokeMiterLimit())
+                        .append("\" ");
+            }
+        }
+
+        svg.append("/>\n");
+    }
+
+    private float readFloat(Element element, String name, float fallback) {
+        try {
+            return Float.parseFloat(element.getAttribute(name));
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private String readGradientColor(Element path) {
+        NodeList gradients = path.getElementsByTagName("gradient");
+        if (gradients.getLength() == 0) return "";
+        Element gradient = (Element) gradients.item(0);
+        String color = gradient.getAttribute("android:startColor");
+        if (!color.isEmpty()) return color;
+        NodeList items = gradient.getElementsByTagName("item");
+        return items.getLength() == 0 ? "" : ((Element) items.item(0)).getAttribute("android:color");
+    }
+
+    private String toPixels(String dimension) {
+        try {
+            float dp = Float.parseFloat(dimension.replaceAll("[^0-9.]", ""));
+            float density = SketchApplication.getContext().getResources().getDisplayMetrics().density;
+            return String.valueOf(Math.max(1, Math.round(dp * density)));
+        } catch (NumberFormatException e) {
+            return "150";
+        }
     }
 
     public boolean isValidVector(String xml) {

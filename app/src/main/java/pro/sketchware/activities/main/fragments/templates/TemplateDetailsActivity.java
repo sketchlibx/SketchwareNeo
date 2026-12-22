@@ -52,6 +52,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import neo.sketchware.marketplace.MarketplaceDateFormatter;
 import neo.sketchware.templates.DownloadedTemplates;
 import pro.sketchware.R;
 import pro.sketchware.activities.main.fragments.projects_store.ImageViewerActivity;
@@ -156,7 +157,8 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
         if (!item.version.isBlank()) metadata.append("Version ").append(item.version);
         if (item.screenCount >= 0) { if (metadata.length() > 0) metadata.append("  ·  "); metadata.append(item.screenCount).append(item.screenCount == 1 ? " screen" : " screens"); }
         if (item.downloads >= 0) { if (metadata.length() > 0) metadata.append("  ·  "); metadata.append(formatCount(item.downloads)).append(" downloads"); }
-        if (!item.updatedAt.isBlank()) { if (metadata.length() > 0) metadata.append("  ·  "); metadata.append("Updated ").append(item.updatedAt); }
+        String updatedAt = MarketplaceDateFormatter.format(item.updatedAt);
+        if (!updatedAt.isBlank()) { if (metadata.length() > 0) metadata.append("  ·  "); metadata.append("Updated ").append(updatedAt); }
         if (metadata.length() > 0) titleColumn.addView(text(metadata.toString(), 12, R.attr.colorOnSurfaceVariant, false));
 
         LinearLayout actionRow = new LinearLayout(this);

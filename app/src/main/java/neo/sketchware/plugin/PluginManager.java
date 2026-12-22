@@ -43,7 +43,7 @@ import java.util.zip.ZipFile;
 public final class PluginManager {
 
     private static final String TAG = "PluginManager";
-    private static final int CURRENT_API_VERSION = 1;
+    private static final int CURRENT_API_VERSION = 2;
     private static final int MAX_MANIFEST_BYTES = 1024 * 1024;
     private static final long MAX_PLUGIN_FILE_BYTES = 100L * 1024L * 1024L;
     private static final int MAX_METADATA_LIST_ITEMS = 100;
@@ -216,7 +216,7 @@ public final class PluginManager {
             String archiveVersion = manifest.optString("version", "").trim();
             if (expectedVersion != null && !expectedVersion.isBlank() && !archiveVersion.isBlank()
                     && PluginVersionUtils.compareVersions(archiveVersion, expectedVersion) != 0) {
-                return new PluginInstallResult(false, null, "Plugin version does not match the marketplace listing");
+                return new PluginInstallResult(false, null, "Plugin version mismatch: marketplace lists " + expectedVersion.trim() + " but the downloaded archive declares " + archiveVersion + ".");
             }
         } catch (Exception e) {
             return new PluginInstallResult(false, null, safeMessage(e));
@@ -268,7 +268,7 @@ public final class PluginManager {
             String stagedVersion = stagedManifest.optString("version", "").trim();
             if (expectedVersion != null && !expectedVersion.isBlank() && !stagedVersion.isBlank()
                     && PluginVersionUtils.compareVersions(stagedVersion, expectedVersion) != 0) {
-                throw new IllegalStateException("Staged plugin version does not match the marketplace listing");
+                throw new IllegalStateException("Staged plugin version mismatch: marketplace lists " + expectedVersion.trim() + " but the staged archive declares " + stagedVersion + ".");
             }
 
             boolean wasLoaded = loadedPlugins.containsKey(pluginId);
@@ -1001,6 +1001,18 @@ public final class PluginManager {
             }
         }
         return entries;
+    }
+
+    public static List<NeoDrawerEntry> getDrawerEntries(String pluginId) {
+        NeoPluginInterface plugin = pluginId == null ? null : loadedPlugins.get(pluginId);
+        if (plugin == null) return Collections.emptyList();
+        try {
+            List<NeoDrawerEntry> entries = plugin.getDrawerEntries();
+            return entries == null ? Collections.emptyList() : new ArrayList<>(entries);
+        } catch (Throwable t) {
+            Log.e(TAG, "Plugin drawer entry failed", t);
+            return Collections.emptyList();
+        }
     }
 
     public static void notifyBuildError(String scId, String errorText) {

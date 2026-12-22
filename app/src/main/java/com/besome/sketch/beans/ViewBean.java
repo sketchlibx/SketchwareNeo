@@ -329,7 +329,8 @@ public class ViewBean extends nA implements Parcelable {
             case "CoordinatorLayout" -> "CoordinatorLayout";
             case "CollapsingToolbarLayout" -> "CollapsingToolbarLayout";
             case "MaterialSwitch", "SwitchMaterial" -> "Switch";
-            case "MaterialCheckBox", "Chip" -> "CheckBox";
+            case "MaterialCheckBox" -> "CheckBox";
+            case "Chip", "ChipGroup", "MaterialButtonToggleGroup" -> name;
             case "MaterialRadioButton" -> "RadioButton";
             case "MaterialProgressIndicator", "CircularProgressIndicator", "LinearProgressIndicator", "LoadingIndicator" -> "ProgressBar";
             case "Slider", "MaterialSlider" -> "SeekBar";

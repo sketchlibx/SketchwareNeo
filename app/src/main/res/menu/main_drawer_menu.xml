@@ -6,45 +6,47 @@
             android:icon="@drawable/ic_mtrl_home"
             android:title="Home" />
     </group>
-    <group android:id="@+id/group_tools">
-        <item
-            android:id="@+id/ai_agents"
-            android:icon="@drawable/ic_mtrl_ai"
-            android:title="AI Agents" />
-        <item
-            android:id="@+id/cloud_backup"
-            android:icon="@drawable/ic_mtrl_cloud"
-            android:title="Cloud Backup" />
-        <item
-            android:id="@+id/component_manager"
-            android:icon="@drawable/ic_mtrl_components"
-            android:title="Component Manager" />
-        <item
-            android:id="@+id/block_manager"
-            android:icon="@drawable/ic_mtrl_block"
-            android:title="Block Manager" />
-        <item
-            android:id="@+id/build_tools"
-            android:icon="@drawable/ic_mtrl_build_tools"
-            android:title="Build Tools" />
-        <item
-            android:id="@+id/wireless_debugging"
-            android:icon="@drawable/ic_build_tools_wireless"
-            android:title="Wireless debugging" />
-        <item
-            android:id="@+id/keystore"
-            android:icon="@drawable/ic_mtrl_key"
-            android:title="Keystore" />
-        <item
-            android:id="@+id/system_information"
-            android:icon="@drawable/ic_mtrl_info"
-            android:title="Neo Information" />
-        <item
-            android:id="@+id/app_settings"
-            android:icon="@drawable/ic_mtrl_settings"
-            android:title="Settings" />
-    </group>
-    <item android:title="">
+    <item android:title="Tools">
+        <menu>
+            <item
+                android:id="@+id/ai_agents"
+                android:icon="@drawable/ic_mtrl_ai"
+                android:title="AI Agents" />
+            <item
+                android:id="@+id/cloud_backup"
+                android:icon="@drawable/ic_mtrl_cloud"
+                android:title="Cloud Backup" />
+            <item
+                android:id="@+id/component_manager"
+                android:icon="@drawable/ic_mtrl_components"
+                android:title="Component Manager" />
+            <item
+                android:id="@+id/block_manager"
+                android:icon="@drawable/ic_mtrl_block"
+                android:title="Block Manager" />
+            <item
+                android:id="@+id/build_tools"
+                android:icon="@drawable/ic_mtrl_build_tools"
+                android:title="Build Tools" />
+            <item
+                android:id="@+id/wireless_debugging"
+                android:icon="@drawable/ic_build_tools_wireless"
+                android:title="Wireless debugging" />
+            <item
+                android:id="@+id/keystore"
+                android:icon="@drawable/ic_mtrl_key"
+                android:title="Keystore" />
+            <item
+                android:id="@+id/system_information"
+                android:icon="@drawable/ic_mtrl_info"
+                android:title="Neo Information" />
+            <item
+                android:id="@+id/app_settings"
+                android:icon="@drawable/ic_mtrl_settings"
+                android:title="Settings" />
+        </menu>
+    </item>
+    <item android:title="Community">
         <menu>
             <item
                 android:id="@+id/social_telegram"

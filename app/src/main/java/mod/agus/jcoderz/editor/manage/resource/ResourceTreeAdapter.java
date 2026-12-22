@@ -6,6 +6,7 @@ import android.graphics.Typeface;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -20,9 +21,9 @@ import com.bumptech.glide.request.RequestOptions;
 import java.io.File;
 import java.util.List;
 
-import mod.bobur.VectorDrawableLoader;
 import pro.sketchware.R;
 import pro.sketchware.databinding.ItemResourceTreeBinding;
+import pro.sketchware.utility.DrawablePreview;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.ThemeUtils;
 
@@ -134,6 +135,9 @@ public class ResourceTreeAdapter extends ListAdapter<FileNode, ResourceTreeAdapt
             int position) {
 
         FileNode node = getItem(position);
+
+        holder.b.fileIcon.setBackground(null);
+        holder.b.fileIcon.setScaleType(ImageView.ScaleType.CENTER_CROP);
 
         bindTreeLines(holder, node);
 
@@ -270,11 +274,8 @@ public class ResourceTreeAdapter extends ListAdapter<FileNode, ResourceTreeAdapt
 
         } else if (
                 node.path.endsWith(".xml")
-                        && "drawable".equals(
-                        ManageResourceActivity.getLastDirectory(
-                                node.path
-                        )
-                )
+                        && ManageResourceActivity.getLastDirectory(node.path)
+                        .startsWith("drawable")
         ) {
 
             loadVectorPreview(
@@ -368,28 +369,10 @@ public class ResourceTreeAdapter extends ListAdapter<FileNode, ResourceTreeAdapt
             String path,
             Context context) {
 
-        try {
-
-            new VectorDrawableLoader()
-                    .setImageVectorFromFile(
-                            holder.b.fileIcon,
-                            path
-                    );
-
-            holder.b.fileIcon.clearColorFilter();
-
-        } catch (Exception e) {
-
-            holder.b.fileIcon.setImageResource(
-                    R.drawable.ic_mtrl_file
-            );
-
+        if (!DrawablePreview.load(holder.b.fileIcon, new File(path))) {
+            holder.b.fileIcon.setImageResource(R.drawable.ic_mtrl_file);
             holder.b.fileIcon.setColorFilter(
-                    ThemeUtils.getColor(
-                            context,
-                            R.attr.colorOnSurfaceVariant
-                    )
-            );
+                    ThemeUtils.getColor(context, R.attr.colorOnSurfaceVariant));
         }
     }
 

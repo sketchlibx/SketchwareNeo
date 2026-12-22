@@ -53,6 +53,7 @@ import com.besome.sketch.editor.view.item.ItemEditText;
 import com.besome.sketch.editor.view.item.ItemFloatingActionButton;
 import com.besome.sketch.editor.view.item.ItemHorizontalScrollView;
 import com.besome.sketch.editor.view.item.ItemImageView;
+import com.besome.sketch.editor.view.item.ItemChip;
 import com.besome.sketch.editor.view.item.ItemLinearLayout;
 import com.besome.sketch.editor.view.item.ItemListView;
 import com.besome.sketch.editor.view.item.ItemMapView;
@@ -322,7 +323,13 @@ public class ViewPane extends RelativeLayout {
             case ViewBean.VIEW_TYPE_WIDGET_PROGRESSBAR -> new ItemProgressBar(context);
             case ViewBean.VIEW_TYPE_WIDGET_LISTVIEW -> new ItemListView(context);
             case ViewBean.VIEW_TYPE_WIDGET_SPINNER -> new ItemSpinner(context);
-            case ViewBean.VIEW_TYPE_WIDGET_CHECKBOX -> new ItemCheckBox(context);
+            case ViewBean.VIEW_TYPE_WIDGET_CHECKBOX -> {
+                String className = viewBean.convert == null ? "" : viewBean.convert;
+                if (className.equals("Chip") || className.endsWith(".Chip")) {
+                    yield new ItemChip(context);
+                }
+                yield new ItemCheckBox(context);
+            }
             case ViewBean.VIEW_TYPE_LAYOUT_VSCROLLVIEW -> new ItemVerticalScrollView(context);
             case ViewBean.VIEW_TYPE_WIDGET_SWITCH -> new ItemSwitch(context);
             case ViewBean.VIEW_TYPE_WIDGET_SEEKBAR -> {

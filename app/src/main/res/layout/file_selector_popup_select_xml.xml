@@ -34,7 +34,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/option_view"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.Material3Expressive.Button.OutlinedButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -51,7 +51,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/option_fragment"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.Material3Expressive.Button.OutlinedButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -63,13 +63,12 @@
                 android:textColor="@color/view_selector_tab_text"
                 android:textSize="12sp"
                 android:textStyle="bold"
-                app:backgroundTint="@color/view_selector_tab_background"
                 app:cornerRadius="16dp"
                 app:strokeWidth="0dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/option_custom_view"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.Material3Expressive.Button.OutlinedButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -81,7 +80,6 @@
                 android:textColor="@color/view_selector_tab_text"
                 android:textSize="12sp"
                 android:textStyle="bold"
-                app:backgroundTint="@color/view_selector_tab_background"
                 app:cornerRadius="16dp"
                 app:strokeWidth="0dp" />
         </com.google.android.material.button.MaterialButtonToggleGroup>

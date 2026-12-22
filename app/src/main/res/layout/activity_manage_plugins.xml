@@ -11,7 +11,7 @@
         android:layout_height="wrap_content"
         android:background="?attr/colorSurface"
         app:elevation="0dp"
-        app:liftOnScroll="true">
+        app:liftOnScroll="false">
 
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/toolbar"
@@ -19,7 +19,6 @@
             android:layout_height="?attr/actionBarSize"
             app:titleTextAppearance="?attr/textAppearanceTitleLarge"
             app:navigationIcon="?attr/homeAsUpIndicator"
-            app:menu="@menu/menu_manage_plugins"
             app:title="Plugins" />
 
         <com.google.android.material.textfield.TextInputLayout

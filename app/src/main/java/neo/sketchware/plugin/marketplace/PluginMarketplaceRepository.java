@@ -63,8 +63,12 @@ public final class PluginMarketplaceRepository {
     }
 
     public static List<PluginCatalogItem> fetchCatalog(String catalogUrl) throws Exception {
+        return fetchCatalog(catalogUrl, false);
+    }
+
+    private static List<PluginCatalogItem> fetchCatalog(String catalogUrl, boolean forceRefresh) throws Exception {
         requireHttps(catalogUrl, "catalog URL");
-        byte[] bytes = readHttps(catalogUrl, MAX_CATALOG_BYTES, "application/json");
+        byte[] bytes = readHttps(catalogUrl, MAX_CATALOG_BYTES, "application/json", forceRefresh);
         return parseCatalogJson(new String(bytes, StandardCharsets.UTF_8));
     }
 
@@ -91,7 +95,11 @@ public final class PluginMarketplaceRepository {
 
     /** Uses a short-lived local cache to avoid bursts against rate-limited public APIs. */
     public static List<PluginCatalogItem> fetchCatalog(Context context, String catalogUrl) throws Exception {
-        if (context == null) return fetchCatalog(catalogUrl);
+        return fetchCatalog(context, catalogUrl, false);
+    }
+
+    public static List<PluginCatalogItem> fetchCatalog(Context context, String catalogUrl, boolean forceRefresh) throws Exception {
+        if (context == null) return fetchCatalog(catalogUrl, forceRefresh);
         requireHttps(catalogUrl, "catalog URL");
         String cacheId = Integer.toHexString(catalogUrl.hashCode());
         SharedPreferences preferences = prefs(context);
@@ -100,10 +108,10 @@ public final class PluginMarketplaceRepository {
         long cachedAt = preferences.getLong(timestampKey, 0L);
         String cachedJson = preferences.getString(cacheKey, "");
         long age = System.currentTimeMillis() - cachedAt;
-        if (!cachedJson.isBlank() && age >= 0 && age < CATALOG_CACHE_TTL_MS) {
+        if (!forceRefresh && !cachedJson.isBlank() && age >= 0 && age < CATALOG_CACHE_TTL_MS) {
             try { return parseCatalogJson(cachedJson); } catch (Exception ignored) { /* discard invalid cache */ }
         }
-        List<PluginCatalogItem> loaded = fetchCatalog(catalogUrl);
+        List<PluginCatalogItem> loaded = fetchCatalog(catalogUrl, forceRefresh);
         try {
             JSONObject root = new JSONObject();
             root.put("schemaVersion", 1);
@@ -143,7 +151,7 @@ public final class PluginMarketplaceRepository {
         }
     }
 
-    private static byte[] readHttps(String address, long maxBytes, String acceptHeader) throws Exception {
+    private static byte[] readHttps(String address, long maxBytes, String acceptHeader, boolean forceRefresh) throws Exception {
         URL current = new URL(address);
         requireHttps(current.toString(), "URL");
         for (int redirects = 0; redirects <= 5; redirects++) {
@@ -156,6 +164,11 @@ public final class PluginMarketplaceRepository {
                 connection.setInstanceFollowRedirects(false);
                 connection.setRequestProperty("Accept", acceptHeader);
                 connection.setRequestProperty("User-Agent", "SketchwareNeo-PluginManager/1");
+                if (forceRefresh) {
+                    connection.setUseCaches(false);
+                    connection.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0");
+                    connection.setRequestProperty("Pragma", "no-cache");
+                }
                 int status = connection.getResponseCode();
                 String retryAfter = connection.getHeaderField("Retry-After");
                 SketchlibHttpClient.recordResponse(current, status, retryAfter);
@@ -216,8 +229,11 @@ public final class PluginMarketplaceRepository {
                 connection.setConnectTimeout(15000);
                 connection.setReadTimeout(30000);
                 connection.setInstanceFollowRedirects(false);
+                connection.setUseCaches(false);
                 connection.setRequestProperty("Accept", "application/java-archive, application/octet-stream, application/vnd.android.package-archive");
                 connection.setRequestProperty("User-Agent", "SketchwareNeo-PluginManager/1");
+                connection.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0");
+                connection.setRequestProperty("Pragma", "no-cache");
                 int status = connection.getResponseCode();
                 String retryAfter = connection.getHeaderField("Retry-After");
                 SketchlibHttpClient.recordResponse(current, status, retryAfter);

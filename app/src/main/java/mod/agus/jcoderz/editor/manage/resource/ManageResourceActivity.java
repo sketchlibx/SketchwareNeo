@@ -42,7 +42,6 @@ import dev.sketchlibx.filepicker.FilePickerCallback;
 import dev.sketchlibx.filepicker.FilePickerDialogFragment;
 import dev.sketchlibx.filepicker.FilePickerOptions;
 import dev.sketchlibx.filepicker.SelectionMode;
-import mod.bobur.VectorDrawableLoader;
 import mod.hey.studios.code.SrcCodeEditor;
 import mod.hey.studios.util.Helper;
 import mod.hilal.saif.activities.tools.ConfigActivity;
@@ -53,6 +52,7 @@ import pro.sketchware.databinding.ManageFileBinding;
 import pro.sketchware.databinding.ManageJavaItemHsBinding;
 import pro.sketchware.utility.FilePathUtil;
 import pro.sketchware.utility.FileResConfig;
+import pro.sketchware.utility.DrawablePreview;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.ThemeUtils;
@@ -610,6 +610,7 @@ public class ManageResourceActivity extends BaseAppCompatActivity {
                     binding.title.setTypeface(null, Typeface.NORMAL);
                     binding.chevron.setVisibility(View.INVISIBLE); // Keep space
                     binding.icon.clearColorFilter();
+                    binding.icon.setBackground(null);
                     
                     Glide.with(ManageResourceActivity.this).clear(binding.icon); // Prevent image flashing
 
@@ -620,8 +621,9 @@ public class ManageResourceActivity extends BaseAppCompatActivity {
                                  .diskCacheStrategy(DiskCacheStrategy.ALL)
                                  .override(100)
                                  .into(binding.icon);
-                        } else if (node.path.endsWith(".xml") && "drawable".equals(getLastDirectory(node.path))) {
-                            new VectorDrawableLoader().setImageVectorFromFile(binding.icon, node.path);
+                        } else if (node.path.endsWith(".xml") && getLastDirectory(node.path).startsWith("drawable")
+                                && DrawablePreview.load(binding.icon, new File(node.path))) {
+                            binding.icon.clearColorFilter();
                         } else {
                             binding.icon.setImageResource(R.drawable.ic_mtrl_file);
                             binding.icon.setColorFilter(ThemeUtils.getColor(ManageResourceActivity.this, R.attr.colorOnSurfaceVariant));

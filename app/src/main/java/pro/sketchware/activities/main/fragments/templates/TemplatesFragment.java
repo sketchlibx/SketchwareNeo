@@ -101,7 +101,6 @@ public final class TemplatesFragment extends Fragment {
         header.findViewById(R.id.templates_sort).setOnClickListener(this::showSortMenu);
         header.findViewById(R.id.templates_refresh).setOnClickListener(v -> loadCatalog(true));
         retry.setOnClickListener(v -> loadCatalog(true));
-        searchInput.setHint("Search");
         searchInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { applyFilters(); }

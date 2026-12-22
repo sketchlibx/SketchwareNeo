@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import neo.sketchware.marketplace.MarketplaceDateFormatter;
 import neo.sketchware.plugin.PluginManager;
 import neo.sketchware.plugin.marketplace.PluginCatalogItem;
 import neo.sketchware.plugin.marketplace.PluginMarketplaceRepository;
@@ -67,7 +68,11 @@ public final class PluginMarketplaceAdapter extends RecyclerView.Adapter<PluginM
         String normalized = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         String selectedCategory = category == null ? "All" : category;
         for (PluginCatalogItem item : allItems) {
-            if (!"All".equalsIgnoreCase(selectedCategory) && !item.category().equalsIgnoreCase(selectedCategory)) continue;
+            if ("Installed".equalsIgnoreCase(selectedCategory)) {
+                if (!installedPlugins.containsKey(item.pluginId())) continue;
+            } else if (!"All".equalsIgnoreCase(selectedCategory) && !item.category().equalsIgnoreCase(selectedCategory)) {
+                continue;
+            }
             String searchable = (item.name() + " " + item.pluginId() + " " + item.developer() + " " + item.description() + " " + item.category()).toLowerCase(Locale.ROOT);
             if (normalized.isEmpty() || searchable.contains(normalized)) visibleItems.add(item);
         }
@@ -100,6 +105,9 @@ public final class PluginMarketplaceAdapter extends RecyclerView.Adapter<PluginM
         meta.append("v").append(item.version());
         if (item.rating() >= 0) meta.append(" · ★ ").append(String.format(Locale.ROOT, "%.1f", item.rating()));
         holder.meta.setText(meta.toString());
+        String updatedAt = MarketplaceDateFormatter.format(item.updatedAt());
+        holder.updatedAt.setText(updatedAt.isBlank() ? "" : "Updated " + updatedAt);
+        holder.updatedAt.setVisibility(updatedAt.isBlank() ? View.GONE : View.VISIBLE);
         holder.description.setText(item.description().isBlank() ? "No description provided." : item.description());
         holder.state.setText(compatible ? (hasInstalled ? (updateAvailable ? "Update available" : installed.loaded() ? "Installed · Active" : installed.enabled() ? "Installed · Not loaded" : "Installed · Disabled") : "Available · " + item.category()) : "Not compatible with this version");
 
@@ -128,6 +136,7 @@ public final class PluginMarketplaceAdapter extends RecyclerView.Adapter<PluginM
         final ImageView icon;
         final TextView name;
         final TextView meta;
+        final TextView updatedAt;
         final TextView description;
         final TextView state;
         final MaterialButton action;
@@ -137,6 +146,7 @@ public final class PluginMarketplaceAdapter extends RecyclerView.Adapter<PluginM
             icon = itemView.findViewById(R.id.marketplace_plugin_icon);
             name = itemView.findViewById(R.id.marketplace_plugin_name);
             meta = itemView.findViewById(R.id.marketplace_plugin_meta);
+            updatedAt = itemView.findViewById(R.id.marketplace_plugin_updated);
             description = itemView.findViewById(R.id.marketplace_plugin_description);
             state = itemView.findViewById(R.id.marketplace_plugin_state);
             action = itemView.findViewById(R.id.marketplace_plugin_action);

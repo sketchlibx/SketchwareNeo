@@ -1,5 +1,6 @@
 package com.besome.sketch.editor.view.palette;
 
+import android.widget.LinearLayout;
 import android.content.Context;
 import android.graphics.Color;
 import android.view.Gravity;
@@ -180,6 +181,10 @@ public class IconBase extends BaseWidget {
                 || type == ViewBeans.VIEW_TYPE_LAYOUT_COLLAPSINGTOOLBARLAYOUT) {
             bean.layout.width = ViewGroup.LayoutParams.MATCH_PARENT;
             bean.layout.orientation = VERTICAL;
+        }
+
+        if (viewName.equals("ChipGroup") || viewName.equals("MaterialButtonToggleGroup")) {
+            bean.layout.orientation = LinearLayout.HORIZONTAL;
         }
 
         switch (type) {
