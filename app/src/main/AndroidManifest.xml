@@ -466,6 +466,11 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".activities.ide.NeoIdeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".activities.editor.view.ViewCodeEditorActivity"
             android:configChanges="orientation|screenSize" />
 

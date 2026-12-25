@@ -188,6 +188,7 @@ import pro.sketchware.activities.appcompat.ManageAppCompatActivity;
 import pro.sketchware.activities.editor.command.ManageXMLCommandActivity;
 import pro.sketchware.activities.editor.view.CodeViewerActivity;
 import pro.sketchware.activities.editor.view.ViewCodeEditorActivity;
+import pro.sketchware.activities.ide.NeoIdeActivity;
 import pro.sketchware.activities.resourceseditor.ResourcesEditorActivity;
 import pro.sketchware.dialogs.BuildSettingsBottomSheet;
 import pro.sketchware.utility.FileUtil;
@@ -1605,6 +1606,10 @@ private void checkAndInitGit() {
         intent.putExtra("current_xml", projectFile.getXmlName());
         intent.putExtra("is_custom_view", projectFile.fileType == 1 || projectFile.fileType == 2);
         changeOpenFile.launch(intent);
+    }
+
+    void toNeoIde() {
+        launchActivity(NeoIdeActivity.class, openViewCodeEditor);
     }
 
     void toViewCodeEditor() {

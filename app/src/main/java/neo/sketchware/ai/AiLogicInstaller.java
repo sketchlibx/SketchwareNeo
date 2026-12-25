@@ -247,7 +247,7 @@ public final class AiLogicInstaller {
     }
 
     /** Appends converter blocks to an event's block list with fresh, collision-free ids. */
-    static ArrayList<BlockBean> mergeBlocks(List<BlockBean> existing, List<BlockBean> added) {
+    public static ArrayList<BlockBean> mergeBlocks(List<BlockBean> existing, List<BlockBean> added) {
         ArrayList<BlockBean> result = new ArrayList<>();
         int maxExisting = 0;
         Map<Integer, BlockBean> byId = new HashMap<>();

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ide_java">#FFB070</color>
+    <color name="ide_xml">#62D2EC</color>
+    <color name="ide_gradle">#5FD8C5</color>
+    <color name="ide_manifest">#8BDB8F</color>
+    <color name="ide_folder">#E3C774</color>
+    <color name="ide_file">#BDC1C6</color>
+</resources>

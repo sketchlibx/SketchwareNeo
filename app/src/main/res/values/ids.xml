@@ -3,6 +3,7 @@
     <item name="img_back" type="id" />
 
     <!-- Ids for design right drawer -->
+    <item name="item_neo_ide" type="id" />
     <item name="item_library_manager" type="id" />
     <item name="item_view_manager" type="id" />
     <item name="item_image_manager" type="id" />

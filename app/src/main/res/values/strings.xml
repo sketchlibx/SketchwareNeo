@@ -2532,4 +2532,6 @@ Please try again later"</string>
     <string name="code_shrinking_save_failed">Could not save code shrinking settings.</string>
     <string name="code_shrinking_no_templates">No keep-rule templates are available.</string>
     <string name="code_shrinking_no_matching_libraries">No libraries found.</string>
+    <string name="design_drawer_menu_title_neo_ide">IDE</string>
+    <string name="design_drawer_menu_neo_ide_subtitle">Edit, search, build and run the whole project</string>
 </resources>

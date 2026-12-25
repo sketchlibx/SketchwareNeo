@@ -82,6 +82,9 @@ public class DesignDrawer extends LinearLayout {
                     R.string.design_drawer_menu_title_font, R.string.design_drawer_menu_description_font),
             new Entry(SECTION_DESIGN, R.id.item_lottie_manager, R.drawable.ic_mtrl_animation,
                     R.string.design_drawer_menu_title_lottie, R.string.design_drawer_menu_description_lottie),
+            new Entry(SECTION_CODE, R.id.item_neo_ide, R.drawable.ic_mtrl_code,
+                    R.string.design_drawer_menu_title_neo_ide,
+                    R.string.design_drawer_menu_neo_ide_subtitle),
             new Entry(SECTION_CODE, R.id.item_java_manager, R.drawable.ic_mtrl_java,
                     R.string.text_title_menu_java, R.string.text_subtitle_menu_java),
             new Entry(SECTION_CODE, R.id.item_cpp_manager, R.drawable.ic_mtrl_cpp,
@@ -131,7 +134,9 @@ public class DesignDrawer extends LinearLayout {
         if (!(activity instanceof DesignActivity designActivity)) return;
         int id = v.getId();
 
-        if (id == R.id.item_library_manager) {
+        if (id == R.id.item_neo_ide) {
+            designActivity.toNeoIde();
+        } else if (id == R.id.item_library_manager) {
             designActivity.toLibraryManager();
         } else if (id == R.id.item_view_manager) {
             designActivity.toViewManager();
