@@ -329,6 +329,7 @@ public class Ox {
                         height == ViewGroup.LayoutParams.MATCH_PARENT ? "match_parent"
                                 : height == ViewGroup.LayoutParams.WRAP_CONTENT ? "wrap_content" : height + "dp");
             }
+            writeLayoutMargin(widgetTag, viewBean);
         } else {
             if (!toNotAdd.contains("android:id")) {
                 widgetTag.addAttribute("android", "id", "@+id/" + viewBean.id);
@@ -447,17 +448,16 @@ public class Ox {
         }
         k(widgetTag, viewBean);
         int parentViewType = viewBean.parentType;
-        if (!viewBean.convert.equals("include")) {
-            if (parentViewType == ViewBean.VIEW_TYPE_LAYOUT_LINEAR
-                    || parentViewType == ViewBeans.VIEW_TYPE_LAYOUT_RADIOGROUP) {
-                writeLayoutGravity(widgetTag, viewBean);
-                int weight = viewBean.layout.weight;
-                if (weight > 0 && !toNotAdd.contains("android:layout_weight") && !injectHandler.contains("layout_weight")) {
-                    widgetTag.addAttribute("android", "layout_weight", String.valueOf(weight));
-                }
-            } else if (parentViewType == ViewBean.VIEW_TYPE_LAYOUT_HSCROLLVIEW || parentViewType == ViewBean.VIEW_TYPE_LAYOUT_VSCROLLVIEW) {
-                writeLayoutGravity(widgetTag, viewBean);
+        if (parentViewType == ViewBean.VIEW_TYPE_LAYOUT_LINEAR
+                || parentViewType == ViewBeans.VIEW_TYPE_LAYOUT_RADIOGROUP) {
+            writeLayoutGravity(widgetTag, viewBean);
+            int weight = viewBean.layout.weight;
+            if (weight > 0 && !toNotAdd.contains("android:layout_weight") && !injectHandler.contains("layout_weight")) {
+                widgetTag.addAttribute("android", "layout_weight", String.valueOf(weight));
             }
+        } else if (parentViewType == ViewBean.VIEW_TYPE_LAYOUT_HSCROLLVIEW || parentViewType == ViewBean.VIEW_TYPE_LAYOUT_VSCROLLVIEW
+                || parentViewType == ViewBeans.VIEW_TYPE_LAYOUT_CARDVIEW) {
+            writeLayoutGravity(widgetTag, viewBean);
         }
 
         if (!"include".equals(viewBean.convert)

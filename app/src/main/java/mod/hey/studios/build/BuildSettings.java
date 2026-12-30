@@ -7,6 +7,7 @@ import pro.sketchware.utility.FileUtil;
 
 public class BuildSettings extends ProjectSettings implements Serializable {
 
+    public static final String SETTING_AUTO_SYNC = "auto_sync";
     public static final String SETTING_ANDROID_JAR_PATH = "android_jar";
     public static final String SETTING_CLASSPATH = "classpath";
     public static final String SETTING_DEXER = "dexer";

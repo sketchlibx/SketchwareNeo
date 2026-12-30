@@ -19,6 +19,11 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
+import pro.sketchware.R;
+import androidx.transition.TransitionManager;
+import androidx.transition.AutoTransition;
+import androidx.core.content.ContextCompat;
+import android.view.Gravity;
 import android.view.ViewGroup;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.RadioButton;
@@ -359,6 +364,8 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
 
     private void updateBuildModeVisibility() {
         boolean release = isReleaseModeSelected();
+        TransitionManager.beginDelayedTransition((ViewGroup) binding.preferenceContainer,
+                new AutoTransition().setDuration(200));
 
         int debugVisibility = release ? View.GONE : View.VISIBLE;
         int releaseVisibility = release ? View.VISIBLE : View.GONE;
@@ -584,6 +591,11 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
             RadioButton radioButton = new RadioButton(radioGroup.getContext());
 
             radioButton.setText(option);
+            radioButton.setButtonDrawable(null);
+            radioButton.setBackgroundResource(R.drawable.bg_segment);
+            radioButton.setTextColor(ContextCompat.getColorStateList(radioGroup.getContext(), R.color.segment_text));
+            radioButton.setGravity(Gravity.CENTER);
+            radioButton.setMinWidth(SketchwareUtil.dpToPx(64));
             radioButton.setId(View.generateViewId());
 
             radioButton.setPadding(
@@ -595,6 +607,7 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
             RadioGroup.LayoutParams params = new RadioGroup.LayoutParams(
                     RadioGroup.LayoutParams.WRAP_CONTENT,
                     RadioGroup.LayoutParams.WRAP_CONTENT);
+            params.setMargins(0, SketchwareUtil.dpToPx(8), SketchwareUtil.dpToPx(8), 0);
 
             radioButton.setLayoutParams(params);
 

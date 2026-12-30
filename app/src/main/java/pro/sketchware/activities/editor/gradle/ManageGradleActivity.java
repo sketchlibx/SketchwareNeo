@@ -13,6 +13,13 @@ import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import com.google.android.material.transition.MaterialFadeThrough;
+import androidx.transition.TransitionManager;
+import androidx.transition.AutoTransition;
+import android.view.ViewGroup;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.app.ActivityCompat;
+import android.Manifest;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.text.Editable;
@@ -33,7 +40,6 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.Insets;
-import androidx.core.widget.NestedScrollView;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.lifecycle.ViewModelProvider;
@@ -155,6 +161,7 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
 
         ensureGradleFilesExist(false);
         viewModel = new ViewModelProvider(this).get(GradleManagerViewModel.class);
+        setupBackgroundSync();
         viewModel.init(sc_id);
 
         int tab = 0;
@@ -194,6 +201,19 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
         });
 
         loadFile(currentFile, false);
+    }
+
+    private void setupBackgroundSync() {
+        binding.switchAutoSync.setChecked("true".equals(
+                new BuildSettings(sc_id).getValue(BuildSettings.SETTING_AUTO_SYNC, "false")));
+        binding.switchAutoSync.setOnCheckedChangeListener((button, checked) -> {
+            new BuildSettings(sc_id).setValue(BuildSettings.SETTING_AUTO_SYNC, String.valueOf(checked));
+            if (checked) viewModel.reload();
+        });
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && !NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
     }
 
     @Override
@@ -246,26 +266,10 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
     }
 
     private void setupScrollAppearance() {
-        View appBar = (View) binding.toolbar.getParent();
-        View root = binding.getRoot();
-        NestedScrollView dependencies = findViewById(R.id.tab_deps);
-        NestedScrollView buildSettings = findViewById(R.id.scroll_build_settings);
-        NestedScrollView.OnScrollChangeListener listener = (view, scrollX, scrollY, oldScrollX, oldScrollY) -> {
-            boolean scrolled = scrollY > 2;
-            int color = ThemeUtils.getColor(this,
-                    scrolled ? R.attr.colorSurfaceContainer : R.attr.colorSurface);
-            appBar.setBackgroundColor(color);
-            root.setBackgroundColor(color);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                getWindow().setStatusBarColor(color);
-            }
-            WindowInsetsControllerCompat insetsController =
-                    WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-            insetsController.setAppearanceLightStatusBars(
-                    ColorUtils.calculateLuminance(color) > 0.5d);
-        };
-        if (dependencies != null) dependencies.setOnScrollChangeListener(listener);
-        if (buildSettings != null) buildSettings.setOnScrollChangeListener(listener);
+        int color = ThemeUtils.getColor(this, R.attr.colorSurface);
+        getWindow().setStatusBarColor(color);
+        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
+                .setAppearanceLightStatusBars(ColorUtils.calculateLuminance(color) > 0.5d);
     }
 
     private void setupTabs(int selected) {
@@ -292,6 +296,8 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
     }
 
     private void showTab(int position) {
+        TransitionManager.beginDelayedTransition((ViewGroup) binding.tabSync.getParent(),
+                new MaterialFadeThrough().setDuration(200));
         binding.tabSync.setVisibility(position == 0 ? View.VISIBLE : View.GONE);
         binding.tabDeps.setVisibility(position == 1 ? View.VISIBLE : View.GONE);
         binding.tabSettings.setVisibility(position == 2 ? View.VISIBLE : View.GONE);
@@ -632,7 +638,7 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
     }
 
     private void renderDependencies() {
-        int impl = 0, api = 0, kapt = 0, other = 0, synced = 0, pending = 0;
+        int impl = 0, api = 0, kapt = 0, other = 0, synced = 0, pending = 0, failed = 0;
         for (GradleSyncEngine.Row row : allRows) {
             switch (bucket(row.dep.configuration)) {
                 case "implementation" -> impl++;
@@ -642,6 +648,7 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
             }
             if (row.isConsumed()) {
                 if (row.state == GradleSyncEngine.DepState.READY) synced++;
+                else if (row.state == GradleSyncEngine.DepState.FAILED) failed++;
                 else pending++;
             }
         }
@@ -650,9 +657,11 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
         binding.chipApi.setText("API " + api);
         binding.chipKapt.setText("kapt " + kapt);
         binding.chipOther.setText("Other " + other);
-        binding.depsSummary.setText(synced + " synced  •  " + pending + " pending");
-        binding.depsProgress.setMax(Math.max(1, synced + pending));
+        binding.depsSummary.setText(synced + " synced  •  " + pending + " pending"
+                + (failed > 0 ? "  •  " + failed + " failed" : ""));
+        binding.depsProgress.setMax(Math.max(1, synced + pending + failed));
         binding.depsProgress.setProgress(synced);
+        pending += failed;
         binding.depsHint.setText(pending == 0
                 ? (allRows.isEmpty() ? "No dependencies declared in app/build.gradle." : "All dependencies are ready.")
                 : pending + " dependenc" + (pending == 1 ? "y is" : "ies are") + " not ready. Run Sync to resolve " + (pending == 1 ? "it." : "them."));
@@ -1092,6 +1101,8 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
 
     private void updateBuildModeVisibility() {
         boolean release = binding.rbBuildRelease.isChecked();
+        TransitionManager.beginDelayedTransition((ViewGroup) binding.scrollBuildSettings.getChildAt(0),
+                new AutoTransition().setDuration(200));
         binding.tvDebugKeystoreLabel.setVisibility(release ? View.GONE : View.VISIBLE);
         binding.btnDebugKeystore.setVisibility(release ? View.GONE : View.VISIBLE);
         binding.tvReleaseKeystoreLabel.setVisibility(release ? View.VISIBLE : View.GONE);

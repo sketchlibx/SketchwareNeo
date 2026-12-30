@@ -7,7 +7,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.MediaStore;
 import android.view.View;
 import android.view.animation.AnimationUtils;
 import android.widget.CheckBox;
@@ -38,6 +37,7 @@ import mod.hey.studios.util.Helper;
 import pro.sketchware.R;
 import pro.sketchware.databinding.ManageImageAddBinding;
 import pro.sketchware.utility.SketchwareUtil;
+import pro.sketchware.utility.VectorImageImporter;
 
 public class AddImageActivity extends BaseDialogActivity implements View.OnClickListener {
     private ManageImageAddBinding binding;
@@ -271,8 +271,11 @@ public class AddImageActivity extends BaseDialogActivity implements View.OnClick
 
     private void pickImages(boolean allowMultiple) {
         try {
-            Intent intent = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
-            intent.setType("image/*");
+            Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES,
+                    new String[]{"image/*", "text/xml", "application/xml"});
             if (allowMultiple) {
                 intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
             }
@@ -282,7 +285,12 @@ public class AddImageActivity extends BaseDialogActivity implements View.OnClick
         }
     }
 
-    private void setImageFromFile(String path) {
+    private void setImageFromFile(String picked) {
+        String path = VectorImageImporter.asRaster(this, picked);
+        if (path == null) {
+            bB.b(this, "This file is not a drawable that can be used as an image", bB.TOAST_NORMAL).show();
+            return;
+        }
         imageFilePath = path;
         preview.setImageBitmap(iB.a(path, 1024, 1024));
         int indexOfFilenameExtension = path.lastIndexOf(".");
@@ -434,6 +442,9 @@ public class AddImageActivity extends BaseDialogActivity implements View.OnClick
                         var uri = activity.pickedImageUris.get(i);
                         var imageName = Helper.getText(activity.ed_input_edittext).trim() + "_" + (i + 1);
                         var imageFilePath = HB.a(activity.getApplicationContext(), uri);
+                        if (imageFilePath != null) {
+                            imageFilePath = VectorImageImporter.asRaster(activity.getApplicationContext(), imageFilePath);
+                        }
                         if (imageFilePath == null) {
                             i++;
                             continue; 

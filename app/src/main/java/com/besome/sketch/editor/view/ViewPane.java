@@ -54,6 +54,7 @@ import com.besome.sketch.editor.view.item.ItemFloatingActionButton;
 import com.besome.sketch.editor.view.item.ItemHorizontalScrollView;
 import com.besome.sketch.editor.view.item.ItemImageView;
 import com.besome.sketch.editor.view.item.ItemChip;
+import com.besome.sketch.editor.view.item.ItemGridLayout;
 import com.besome.sketch.editor.view.item.ItemLinearLayout;
 import com.besome.sketch.editor.view.item.ItemListView;
 import com.besome.sketch.editor.view.item.ItemMapView;
@@ -77,6 +78,8 @@ import com.google.android.material.tabs.TabLayout;
 import com.google.firebase.crashlytics.FirebaseCrashlytics;
 
 import java.io.File;
+import pro.sketchware.utility.DrawablePreview;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.regex.Matcher;
@@ -118,7 +121,6 @@ import pro.sketchware.R;
 import pro.sketchware.activities.resourceseditor.components.utils.ColorsEditorManager;
 import pro.sketchware.activities.resourceseditor.components.utils.StringsEditorManager;
 import pro.sketchware.managers.inject.InjectRootLayoutManager;
-import pro.sketchware.utility.FilePathUtil;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.InjectAttributeHandler;
 import pro.sketchware.utility.InvokeUtil;
@@ -310,7 +312,8 @@ public class ViewPane extends RelativeLayout {
                  ViewBeans.VIEW_TYPE_LAYOUT_COLLAPSINGTOOLBARLAYOUT,
                  ViewBeans.VIEW_TYPE_LAYOUT_TEXTINPUTLAYOUT,
                  ViewBeans.VIEW_TYPE_LAYOUT_SWIPEREFRESHLAYOUT,
-                 ViewBeans.VIEW_TYPE_LAYOUT_RADIOGROUP -> new ItemLinearLayout(context);
+                 ViewBeans.VIEW_TYPE_LAYOUT_RADIOGROUP -> "GridLayout".equals(viewBean.convert)
+                    ? new ItemGridLayout(context) : new ItemLinearLayout(context);
             case ViewBean.VIEW_TYPE_LAYOUT_RELATIVE -> new ItemRelativeLayout(context);
             case ViewBean.VIEW_TYPE_LAYOUT_CONSTRAINT -> new ItemConstraintLayout(context);
             case ViewBeans.VIEW_TYPE_LAYOUT_CARDVIEW -> new ItemCardView(context);
@@ -458,41 +461,15 @@ public class ViewPane extends RelativeLayout {
                     } else {
                         String imagePath = resourcesManager.f(viewBean.image.resName);
                         File imageFile = new File(imagePath);
-
-                        if (imageFile.exists()) {
-                            int scaleFactor = Math.round(getResources().getDisplayMetrics().density / 2.0f);
-
-                            if (imagePath.endsWith(".xml")) {
-                                crashlytics.log("ViewPane: loading scaled XML/SVG image");
-                                FilePathUtil fpu = new FilePathUtil();
-                                svgUtils.loadScaledSvgIntoImageView(new AppCompatImageView(getContext()) {
-                                    @Override
-                                    public void setImageBitmap(Bitmap bitmap) {
-                                        fab.setImageBitmap(bitmap);
-                                    }
-                                }, fpu.getSvgFullPath(sc_id, viewBean.image.resName), scaleFactor);
-                            } else {
-                                Bitmap bitmap = BitmapFactory.decodeFile(imagePath);
-                                if (bitmap != null) {
-                                    Bitmap scaledBitmap = Bitmap.createScaledBitmap(
-                                            bitmap,
-                                            bitmap.getWidth() * scaleFactor,
-                                            bitmap.getHeight() * scaleFactor,
-                                            true
-                                    );
-                                    fab.setImageBitmap(scaledBitmap);
-                                }
-                            }
+                        Bitmap bitmap = imageFile.isFile() && !isVectorPath(imagePath)
+                                ? BitmapFactory.decodeFile(imagePath) : null;
+                        if (bitmap != null) {
+                            int scaleFactor = Math.max(1, Math.round(getResources().getDisplayMetrics().density / 2.0f));
+                            fab.setImageBitmap(Bitmap.createScaledBitmap(bitmap,
+                                    bitmap.getWidth() * scaleFactor, bitmap.getHeight() * scaleFactor, true));
                         } else {
-                            crashlytics.log("ViewPane: converting XML to SVG for FAB");
-                            VectorDrawableLoader vectorDrawableLoader = new VectorDrawableLoader();
-                            ImageView tempImageView = new AppCompatImageView(getContext()) {
-                                @Override
-                                public void setImageDrawable(android.graphics.drawable.Drawable drawable) {
-                                    fab.setImageDrawable(drawable);
-                                }
-                            };
-                            vectorDrawableLoader.setImageVectorFromFile(tempImageView, vectorDrawableLoader.getVectorFullPath(DesignActivity.sc_id, viewBean.image.resName));
+                            Drawable drawable = loadProjectDrawable(viewBean.image.resName, imagePath);
+                            if (drawable != null) fab.setImageDrawable(drawable);
                         }
                     }
                 } catch (Exception exception) {
@@ -607,18 +584,15 @@ public class ViewPane extends RelativeLayout {
                 try {
                     String imagelocation = resourcesManager.f(viewBean.image.resName);
                     File file = new File(imagelocation);
-                    if (file.exists() && file.length() > 0) {
-                        int round3 = Math.round(getResources().getDisplayMetrics().density / 2.0f);
-                        if (imagelocation.endsWith(".xml")) {
-                            FilePathUtil fpu = new FilePathUtil();
-                            svgUtils.loadScaledSvgIntoImageView((ImageView) view, fpu.getSvgFullPath(sc_id, viewBean.image.resName), round3);
-                        } else {
-                            Bitmap decodeFile3 = BitmapFactory.decodeFile(imagelocation);
-                            ((ImageView) view).setImageBitmap(Bitmap.createScaledBitmap(decodeFile3, decodeFile3.getWidth() * round3, decodeFile3.getHeight() * round3, true));
-                        }
+                    Bitmap decoded = file.isFile() && file.length() > 0 && !isVectorPath(imagelocation)
+                            ? BitmapFactory.decodeFile(imagelocation) : null;
+                    if (decoded != null) {
+                        int round3 = Math.max(1, Math.round(getResources().getDisplayMetrics().density / 2.0f));
+                        ((ImageView) view).setImageBitmap(Bitmap.createScaledBitmap(decoded,
+                                decoded.getWidth() * round3, decoded.getHeight() * round3, true));
                     } else {
-                        VectorDrawableLoader vectorDrawableLoader = new VectorDrawableLoader();
-                        vectorDrawableLoader.setImageVectorFromFile((ImageView) view, vectorDrawableLoader.getVectorFullPath(DesignActivity.sc_id, viewBean.image.resName));
+                        Drawable drawable = loadProjectDrawable(viewBean.image.resName, imagelocation);
+                        if (drawable != null) ((ImageView) view).setImageDrawable(drawable);
                     }
                 } catch (Exception unused2) {
                     crashlytics.recordException(unused2);
@@ -1997,5 +1971,21 @@ public class ViewPane extends RelativeLayout {
     }
 
     private record ViewInfo(Rect rect, View view, int index, int depth) {
+    }
+
+    private boolean isVectorPath(String path) {
+        String lower = path.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".xml") || lower.endsWith(".svg");
+    }
+
+    private Drawable loadProjectDrawable(String resName, String path) {
+        File file = new File(path);
+        if (!file.isFile()) file = DrawablePreview.findDrawable(sc_id, resName);
+        if (file == null) return null;
+        if (!isVectorPath(file.getName())) {
+            Bitmap bitmap = BitmapFactory.decodeFile(file.getAbsolutePath());
+            return bitmap == null ? null : new BitmapDrawable(getResources(), bitmap);
+        }
+        return DrawablePreview.create(getContext(), file);
     }
 }

@@ -60,19 +60,19 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="bottom|end"
-                    android:layout_marginEnd="16dp"
-                    android:layout_marginBottom="16dp"
-                    android:gravity="center"
+                    android:layout_marginEnd="10dp"
+                    android:layout_marginBottom="10dp"
+                    android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:visibility="gone">
 
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/layout_preview_zoom"
                         android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:layout_marginEnd="10dp"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="8dp"
                         app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                        app:cardCornerRadius="20dp"
+                        app:cardCornerRadius="18dp"
                         app:cardElevation="0dp"
                         app:strokeColor="?attr/colorOutlineVariant"
                         app:strokeWidth="1dp">
@@ -85,14 +85,14 @@
 
                             <TextView
                                 android:id="@+id/btn_zoom_out"
-                                android:layout_width="40dp"
+                                android:layout_width="32dp"
                                 android:layout_height="match_parent"
                                 android:background="?attr/selectableItemBackgroundBorderless"
                                 android:contentDescription="Zoom out"
                                 android:gravity="center"
                                 android:text="−"
                                 android:textColor="?attr/colorOnSurface"
-                                android:textSize="20sp" />
+                                android:textSize="18sp" />
 
                             <TextView
                                 android:id="@+id/text_zoom_percent"
@@ -101,32 +101,45 @@
                                 android:background="?attr/selectableItemBackground"
                                 android:contentDescription="Reset zoom to 100%"
                                 android:gravity="center"
-                                android:minWidth="48dp"
+                                android:minWidth="40dp"
                                 android:text="100%"
-                                android:textAppearance="?attr/textAppearanceLabelLarge"
-                                android:textColor="?attr/colorPrimary" />
+                                android:textColor="?attr/colorPrimary"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
 
                             <TextView
                                 android:id="@+id/btn_zoom_in"
-                                android:layout_width="40dp"
+                                android:layout_width="32dp"
                                 android:layout_height="match_parent"
                                 android:background="?attr/selectableItemBackgroundBorderless"
                                 android:contentDescription="Zoom in"
                                 android:gravity="center"
                                 android:text="+"
                                 android:textColor="?attr/colorOnSurface"
-                                android:textSize="20sp" />
+                                android:textSize="18sp" />
+
+                            <ImageButton
+                                android:id="@+id/btn_canvas"
+                                android:layout_width="34dp"
+                                android:layout_height="match_parent"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:contentDescription="Canvas and device"
+                                android:padding="8dp"
+                                android:scaleType="fitCenter"
+                                android:src="@drawable/ic_mtrl_devices"
+                                app:tint="?attr/colorOnSurface" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.floatingactionbutton.FloatingActionButton
                         android:id="@+id/btn_ai_tools"
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
                         android:contentDescription="Open AI design tools"
                         app:backgroundTint="?attr/colorPrimaryContainer"
-                        app:elevation="4dp"
-                        app:fabCustomSize="56dp"
+                        app:elevation="2dp"
+                        app:fabCustomSize="40dp"
+                        app:maxImageSize="20dp"
                         app:srcCompat="@drawable/ic_mtrl_gemini"
                         app:tint="?attr/colorOnPrimaryContainer" />
                 </LinearLayout>

@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import mod.hey.studios.build.BuildSettings;
 import mod.hey.studios.ide.diagnostics.GradleLogParser;
 import mod.sketchlibx.importer.GradleDependency;
 import mod.sketchlibx.importer.GradleParser;
@@ -52,17 +53,22 @@ public class GradleManagerViewModel extends AndroidViewModel {
     private static final Pattern AGP_PLUGIN = Pattern.compile("com\\.android\\.(?:application|library)['\"]\\)?\\s*version\\s*['\"]?([0-9][A-Za-z0-9.\\-]*)");
     private static final int MAX_LOG_CHARS = 200_000;
 
-    private final MutableLiveData<SyncUi> syncUi = new MutableLiveData<>(
+    private static final MutableLiveData<SyncUi> syncUi = new MutableLiveData<>(
             new SyncUi(Status.ANALYZING, "Checking project configuration and dependencies…", null, 0, 0));
-    private final MutableLiveData<List<GradleSyncEngine.Row>> rows = new MutableLiveData<>(new ArrayList<>());
-    private final MutableLiveData<String> log = new MutableLiveData<>("");
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final AtomicBoolean running = new AtomicBoolean(false);
-    private final AtomicBoolean cancel = new AtomicBoolean(false);
-    private final AtomicLong reloadGeneration = new AtomicLong();
-    private final StringBuilder logBuffer = new StringBuilder();
-    private final List<GradleSyncEngine.Row> liveRows = new ArrayList<>();
+    private static final MutableLiveData<List<GradleSyncEngine.Row>> rows = new MutableLiveData<>(new ArrayList<>());
+    private static final MutableLiveData<String> log = new MutableLiveData<>("");
+    private static final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private static final AtomicBoolean running = new AtomicBoolean(false);
+    private static final AtomicBoolean cancel = new AtomicBoolean(false);
+    private static final AtomicLong reloadGeneration = new AtomicLong();
+    private static final StringBuilder logBuffer = new StringBuilder();
+    private static final List<GradleSyncEngine.Row> liveRows = new ArrayList<>();
+    private static String autoSyncedHash = "";
     private String scId;
+
+    public static void cancelRunningSync() {
+        cancel.set(true);
+    }
 
     public GradleManagerViewModel(@NonNull Application application) {
         super(application);
@@ -116,6 +122,7 @@ public class GradleManagerViewModel extends AndroidViewModel {
                     }
                     rows.postValue(new ArrayList<>(inspected));
                     syncUi.postValue(status);
+                    autoSync(status, content);
                 } catch (Exception e) {
                     if (generation == reloadGeneration.get()) {
                         syncUi.postValue(new SyncUi(Status.FAILED,
@@ -127,6 +134,15 @@ public class GradleManagerViewModel extends AndroidViewModel {
         } catch (RejectedExecutionException ignored) {
             syncUi.postValue(new SyncUi(Status.FAILED, "Gradle analysis is no longer available.", null, 0, 0));
         }
+    }
+
+    private void autoSync(SyncUi status, String appContent) {
+        if (status.status != Status.STALE && status.status != Status.IDLE) return;
+        if (!"true".equals(new BuildSettings(scId).getValue(BuildSettings.SETTING_AUTO_SYNC, "false"))) return;
+        String key = scId + GradleSyncEngine.hash(appContent);
+        if (key.equals(autoSyncedHash)) return;
+        autoSyncedHash = key;
+        startSync(null);
     }
 
     private SyncUi computeIdleStatus(File dir, String appContent, List<GradleSyncEngine.Row> inspected) {
@@ -173,6 +189,8 @@ public class GradleManagerViewModel extends AndroidViewModel {
     public boolean startSync(@Nullable Set<String> onlyKeys) {
         if (!running.compareAndSet(false, true)) return false;
         cancel.set(false);
+        String projectId = scId;
+        GradleSyncNotifier.progress(getApplication(), projectId, "Starting sync", 0, 0);
         executor.execute(() -> {
             File dir = CustomGradleBuildManager.getDirectory(scId);
             File app = new File(dir, CustomGradleBuildManager.FILE_APP_BUILD);
@@ -194,6 +212,8 @@ public class GradleManagerViewModel extends AndroidViewModel {
                     GradleSyncEngine.saveStore(scId, store);
                     appendLog("Sync aborted: " + GradleLogParser.parseLogs(firstError.toString()).size() + " configuration error(s)");
                     syncUi.postValue(new SyncUi(Status.INVALID, firstError.toString(), agp, 0, 0));
+                    GradleSyncNotifier.finished(getApplication(), projectId, "Gradle sync failed",
+                            firstError.toString());
                     return;
                 }
 
@@ -211,6 +231,7 @@ public class GradleManagerViewModel extends AndroidViewModel {
                             @Override
                             public void onStatus(String message, int done, int total) {
                                 syncUi.postValue(new SyncUi(Status.SYNCING, message, agp, done, total));
+                                GradleSyncNotifier.progress(getApplication(), projectId, message, done, total);
                             }
 
                             @Override
@@ -237,6 +258,10 @@ public class GradleManagerViewModel extends AndroidViewModel {
                     liveRows.addAll(finalRows);
                 }
                 rows.postValue(new ArrayList<>(finalRows));
+                GradleSyncNotifier.finished(getApplication(), projectId,
+                        result.success ? "Gradle sync successful"
+                                : result.cancelled ? "Gradle sync cancelled" : "Gradle sync failed",
+                        String.valueOf(result.message));
                 if (result.success) {
                     syncUi.postValue(computeIdleStatus(dir, content, finalRows));
                 } else if (result.cancelled) {
@@ -246,6 +271,7 @@ public class GradleManagerViewModel extends AndroidViewModel {
                 }
             } catch (Throwable t) {
                 appendLog("error: " + t);
+                GradleSyncNotifier.finished(getApplication(), projectId, "Gradle sync failed", String.valueOf(t));
                 syncUi.postValue(new SyncUi(Status.FAILED, String.valueOf(t.getMessage() != null ? t.getMessage() : t), agp, 0, 0));
             } finally {
                 running.set(false);
@@ -277,7 +303,6 @@ public class GradleManagerViewModel extends AndroidViewModel {
 
     @Override
     protected void onCleared() {
-        cancel.set(true);
-        executor.shutdown();
+        reloadGeneration.incrementAndGet();
     }
 }

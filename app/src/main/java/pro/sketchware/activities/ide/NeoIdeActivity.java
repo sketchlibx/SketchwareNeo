@@ -202,7 +202,7 @@ public class NeoIdeActivity extends BaseAppCompatActivity {
         if (activeTab != null && activeTab.node.kind == IdeNode.Kind.SCREEN_JAVA) {
             items.add(new IdePopup.Item("Convert code to blocks", R.drawable.ic_mtrl_sync, this::convertActiveTab));
         }
-        if (activeTab != null && activeTab.node.kind == IdeNode.Kind.LAYOUT) {
+        if (activeTab != null && (activeTab.node.kind == IdeNode.Kind.LAYOUT || isLayoutFile(activeTab.node))) {
             items.add(new IdePopup.Item("Layout preview", R.drawable.ic_mtrl_preview, this::previewLayout));
         }
         if (activeTab != null && activeTab.editor.isEditable()) {
@@ -463,7 +463,10 @@ public class NeoIdeActivity extends BaseAppCompatActivity {
             }
             rebuildVisibleNodes();
             binding.fileCount.setText(countFiles(root) + " files");
-            if (openFirst) {
+            String openPath = getIntent().getStringExtra("open_path");
+            if (openFirst && openPath != null) {
+                openFile(new File(openPath), 0);
+            } else if (openFirst) {
                 IdeNode main = find(root, "main.xml");
                 if (main != null) open(main, 0);
             }
@@ -830,6 +833,12 @@ public class NeoIdeActivity extends BaseAppCompatActivity {
         } catch (Exception e) {
             SketchwareUtil.toastError("Could not format: " + e.getMessage());
         }
+    }
+
+    private boolean isLayoutFile(IdeNode node) {
+        if (node.file == null || !node.name.endsWith(".xml")) return false;
+        File folder = node.file.getParentFile();
+        return folder != null && folder.getName().startsWith("layout");
     }
 
     private void previewLayout() {

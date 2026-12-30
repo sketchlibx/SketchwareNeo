@@ -8,11 +8,13 @@ import dev.aldi.sayuti.editor.manage.LocalLibrariesUtil;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -158,6 +160,31 @@ public final class BuiltInArtifacts {
     private BuiltInArtifacts() {
     }
 
+    private static final String UNITY_COORDINATE = "com.unity3d.ads:unity-ads";
+
+    private static String unityVersion() {
+        return BuiltInLibraries.UNITY_ADS.substring("unity-ads-".length());
+    }
+
+    @NonNull
+    public static Map<String, String> builtInCoordinates() {
+        Map<String, String> byLibrary = new HashMap<>();
+        for (Map.Entry<String, String> entry : BY_COORDINATE.entrySet()) {
+            String current = byLibrary.get(entry.getValue());
+            if (current == null || entry.getKey().length() < current.length()) {
+                byLibrary.put(entry.getValue(), entry.getKey());
+            }
+        }
+        Map<String, String> result = new TreeMap<>();
+        for (String coordinate : byLibrary.values()) {
+            String[] parts = coordinate.split(":");
+            Match match = find(parts[0], parts[1]);
+            if (match != null) result.put(coordinate, match.version);
+        }
+        result.put(UNITY_COORDINATE, unityVersion());
+        return result;
+    }
+
     private static void register(String libraryName, String group, String artifact, String... aliases) {
         BY_COORDINATE.put(group + ":" + artifact, libraryName);
         for (String alias : aliases) {
@@ -257,7 +284,9 @@ public final class BuiltInArtifacts {
                 if (coordinate.length < 3 || coordinate[0].isEmpty() || coordinate[1].isEmpty() || coordinate[2].isEmpty()) {
                     continue;
                 }
-                Match bundled = find(coordinate[0], coordinate[1]);
+                Match bundled = UNITY_COORDINATE.equals(coordinate[0] + ":" + coordinate[1])
+                        ? new Match(BuiltInLibraries.UNITY_ADS, unityVersion())
+                        : find(coordinate[0], coordinate[1]);
                 if (bundled != null && bundled.libraryName.equals(libraryName)
                         && compareVersions(coordinate[2], bundled.version) > 0) {
                     return true;
@@ -267,6 +296,31 @@ public final class BuiltInArtifacts {
             // If local-library metadata cannot be read, keep the existing built-in library.
         }
         return false;
+    }
+
+    @NonNull
+    public static Set<String> supersededLibraries(@Nullable String scId) {
+        Set<String> superseded = new HashSet<>();
+        if (scId == null || scId.isEmpty()) return superseded;
+        try {
+            for (HashMap<String, Object> entry : LocalLibrariesUtil.getLocalLibraries(scId)) {
+                Object coordinateValue = entry.get("dependency");
+                if (coordinateValue == null) continue;
+                String[] coordinate = coordinateValue.toString().split(":", -1);
+                if (coordinate.length < 3 || coordinate[0].isEmpty() || coordinate[1].isEmpty() || coordinate[2].isEmpty()) {
+                    continue;
+                }
+                Match bundled = UNITY_COORDINATE.equals(coordinate[0] + ":" + coordinate[1])
+                        ? new Match(BuiltInLibraries.UNITY_ADS, unityVersion())
+                        : find(coordinate[0], coordinate[1]);
+                if (bundled != null && compareVersions(coordinate[2], bundled.version) > 0) {
+                    superseded.add(bundled.libraryName);
+                }
+            }
+        } catch (Exception ignored) {
+            // If local-library metadata cannot be read, keep the existing built-in library.
+        }
+        return superseded;
     }
 
     public static boolean isExtracted(@NonNull String libraryName) {

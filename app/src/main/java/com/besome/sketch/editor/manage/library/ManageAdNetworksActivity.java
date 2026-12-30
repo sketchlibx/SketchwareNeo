@@ -3,6 +3,8 @@ package com.besome.sketch.editor.manage.library;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import androidx.transition.TransitionManager;
+import androidx.transition.AutoTransition;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -118,6 +120,9 @@ public class ManageAdNetworksActivity extends BaseAppCompatActivity {
         boolean admobEnabled = networkBean.isAdMobEnabled();
         boolean unityEnabled = networkBean.isUnityAdsEnabled();
         
+        TransitionManager.beginDelayedTransition(binding.content, new AutoTransition().setDuration(200));
+        binding.admobDetails.setVisibility(admobEnabled ? View.VISIBLE : View.GONE);
+        binding.unityDetails.setVisibility(unityEnabled ? View.VISIBLE : View.GONE);
         binding.switchAdmob.setChecked(admobEnabled);
         binding.switchUnity.setChecked(unityEnabled);
         binding.switchTestMode.setChecked(Boolean.parseBoolean(networkBean.getConfigurationString(ProjectLibraryBean.CONFIG_UNITY_TEST_MODE, "true")));

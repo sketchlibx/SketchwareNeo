@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.RectF;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.util.Xml;
@@ -19,6 +20,8 @@ import java.io.FileInputStream;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 
 import a.a.a.wB;
 import mod.bobur.VectorDrawableParser;
@@ -35,6 +38,54 @@ public final class DrawablePreview {
     ));
 
     private DrawablePreview() {
+    }
+
+    public static File findDrawable(String scId, String name) {
+        File resources = new File(FileUtil.getExternalStorageDir() + "/.sketchware/data/" + scId + "/files/resource");
+        File[] folders = resources.listFiles(folder -> folder.isDirectory() && folder.getName().startsWith("drawable"));
+        if (folders == null) return null;
+        Arrays.sort(folders, (first, second) -> first.getName().compareTo(second.getName()));
+        for (File folder : folders) {
+            for (String extension : new String[]{".xml", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif"}) {
+                File file = new File(folder, name + extension);
+                if (file.isFile()) return file;
+            }
+        }
+        return null;
+    }
+
+    public static Drawable create(Context context, File file) {
+        try {
+            String content = FileUtil.readFile(file.getAbsolutePath());
+            float density = context.getResources().getDisplayMetrics().density;
+            if (content.contains("<vector")) {
+                int width = sizeOf(content, "android:width", density);
+                int height = sizeOf(content, "android:height", density);
+                return toDrawable(context, SVG.getFromString(new VectorDrawableParser(content).toSvg()), width, height);
+            }
+            if (content.contains("<svg")) {
+                SVG svg = SVG.getFromString(content);
+                float width = svg.getDocumentWidth() > 0 ? svg.getDocumentWidth() : 48;
+                float height = svg.getDocumentHeight() > 0 ? svg.getDocumentHeight() : 48;
+                return toDrawable(context, svg, Math.round(width * density), Math.round(height * density));
+            }
+            return inflateShapeDrawable(context, file);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static int sizeOf(String xml, String attribute, float density) {
+        Matcher matcher = Pattern.compile(attribute + "\\s*=\\s*\"([0-9.]+)").matcher(xml);
+        float dp = matcher.find() ? Float.parseFloat(matcher.group(1)) : 24f;
+        return Math.max(1, Math.min(2048, Math.round(dp * density)));
+    }
+
+    private static Drawable toDrawable(Context context, SVG svg, int width, int height) {
+        Bitmap bitmap = Bitmap.createBitmap(Math.min(2048, width), Math.min(2048, height), Bitmap.Config.ARGB_8888);
+        new Canvas(bitmap).drawPicture(svg.renderToPicture(),
+                new RectF(0, 0, bitmap.getWidth(), bitmap.getHeight()));
+        return new BitmapDrawable(context.getResources(), bitmap);
     }
 
     public static boolean load(ImageView imageView, File file) {

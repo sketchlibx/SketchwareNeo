@@ -31,6 +31,8 @@ import dev.aldi.sayuti.editor.manage.ManageLocalLibraryActivity;
 import mod.hey.studios.activity.managers.cpp.NativeToolsActivity;
 import mod.hey.studios.activity.managers.nativelib.ManageNativelibsActivity;
 import mod.hey.studios.util.Helper;
+import mod.jbk.editor.manage.library.CustomLibraryVersionPicker;
+import mod.jbk.editor.manage.library.CustomVersionLibraryItemView;
 import mod.jbk.editor.manage.library.ExcludeBuiltInLibrariesActivity;
 import mod.jbk.editor.manage.library.ExcludeBuiltInLibrariesLibraryItemView;
 import pro.sketchware.R;
@@ -90,6 +92,13 @@ public class ManageLibraryActivity extends BaseAppCompatActivity implements View
         }
         parent.addLibraryItem(libraryItemView, addDivider);
         libraryItems.add(libraryItemView);
+    }
+
+    private void addCustomVersionItem(LibraryCategoryView parent) {
+        CustomVersionLibraryItemView item = new CustomVersionLibraryItemView(this);
+        item.setData(null);
+        item.setOnClickListener(v -> new CustomLibraryVersionPicker(this, sc_id).show());
+        parent.addLibraryItem(item, true);
     }
 
     private void addCustomLibraryItem(int type, LibraryCategoryView parent) {
@@ -486,6 +495,7 @@ public class ManageLibraryActivity extends BaseAppCompatActivity implements View
         addLibraryItem(new ProjectLibraryBean(ProjectLibraryBean.PROJECT_LIB_TYPE_NATIVE_LIB), externalCategory, false);
 
         LibraryCategoryView advancedCategory = addCategoryItem("Advanced");
+        addCustomVersionItem(advancedCategory);
         addCustomLibraryItem(ProjectLibraryBean.PROJECT_LIB_TYPE_EXCLUDE_BUILTIN_LIBRARIES, advancedCategory, false);
     }
 

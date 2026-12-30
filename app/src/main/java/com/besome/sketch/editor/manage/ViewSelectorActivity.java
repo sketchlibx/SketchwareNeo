@@ -4,6 +4,8 @@ import android.content.Intent;
 import android.content.ClipData;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.TextWatcher;
+import android.text.Editable;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -33,6 +35,7 @@ import com.besome.sketch.lib.base.BaseAppCompatActivity;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Locale;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -51,6 +54,10 @@ import com.besome.sketch.editor.manage.view.ScreenPackageImportActivity;
 import a.a.a.eC;
 import a.a.a.hC;
 import a.a.a.jC;
+import pro.sketchware.utility.FileUtil;
+import pro.sketchware.activities.ide.NeoIdeActivity;
+import a.a.a.jq;
+import a.a.a.Ox;
 import a.a.a.mB;
 import a.a.a.rq;
 import a.a.a.wq;
@@ -66,6 +73,8 @@ public class ViewSelectorActivity extends BaseAppCompatActivity {
     private final int TAB_ACTIVITY = ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY;
     private final int TAB_CUSTOM_VIEW = ProjectFileBean.PROJECT_FILE_TYPE_CUSTOM_VIEW;
     private final int TAB_FRAGMENT = ProjectFileBean.PROJECT_FILE_TYPE_FRAGMENT;
+    private final int TAB_RESPONSIVE = 100;
+    private String searchQuery = "";
     private ViewSelectorAdapter viewSelectorAdapter;
     private String sc_id;
     private ProjectFileBean projectFile;
@@ -153,10 +162,83 @@ public class ViewSelectorActivity extends BaseAppCompatActivity {
         return isCustomView ? TAB_CUSTOM_VIEW : TAB_ACTIVITY;
     }
 
+    private void repairFragments() {
+        hC registry = jC.b(sc_id);
+        if (registry == null || registry.b() == null || registry.c() == null) return;
+        ArrayList<ProjectFileBean> hidden = new ArrayList<>();
+        for (ProjectFileBean bean : registry.c()) {
+            if (bean != null && (bean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_FRAGMENT
+                    || bean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_DIALOG_FRAGMENT
+                    || bean.fileType == ProjectFileBean.PROJECT_FILE_TYPE_SHEET)) {
+                hidden.add(bean);
+            }
+        }
+        if (hidden.isEmpty()) return;
+        registry.c().removeAll(hidden);
+        for (ProjectFileBean bean : hidden) {
+            bean.fileType = ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY;
+            registry.b().add(bean);
+        }
+        registry.l();
+        registry.j();
+    }
+
+    private String variantSummary(ProjectFileBean item) {
+        boolean land = variantFile("layout-land", item).isFile();
+        boolean tablet = variantFile("layout-sw600dp", item).isFile();
+        if (land && tablet) return "  •  landscape, tablet";
+        if (land) return "  •  landscape";
+        return tablet ? "  •  tablet" : "  •  no variants";
+    }
+
+    private File variantFile(String folder, ProjectFileBean item) {
+        return new File(FileUtil.getExternalStorageDir() + "/.sketchware/data/" + sc_id
+                + "/files/resource/" + folder + "/" + item.getXmlName());
+    }
+
+    private void showVariantDialog(ProjectFileBean item) {
+        String[] labels = {"Landscape layout", "Tablet layout (600dp and wider)"};
+        String[] folders = {"layout-land", "layout-sw600dp"};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(item.getXmlName())
+                .setItems(labels, (dialog, which) -> openVariant(folders[which], item))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void openVariant(String folder, ProjectFileBean item) {
+        File file = variantFile(folder, item);
+        if (!file.isFile()) {
+            Ox generator = new Ox(new jq(), item);
+            generator.setExcludeAppCompat(true);
+            generator.a(eC.a(jC.a(sc_id).d(item.getXmlName())), jC.a(sc_id).h(item.getXmlName()));
+            FileUtil.writeFile(file.getAbsolutePath(), generator.b());
+            SketchwareUtil.toast("Created " + folder + "/" + item.getXmlName() + ". Keep the same view ids.");
+        }
+        Intent intent = new Intent(this, NeoIdeActivity.class);
+        intent.putExtra("sc_id", sc_id);
+        intent.putExtra("open_path", file.getAbsolutePath());
+        startActivity(intent);
+    }
+
     private ArrayList<ProjectFileBean> getCurrentItems() {
+        ArrayList<ProjectFileBean> items = getTabItems();
+        if (!searchQuery.isEmpty()) {
+            items.removeIf(item -> item.fileName == null
+                    || !item.fileName.toLowerCase(Locale.ROOT).contains(searchQuery));
+        }
+        return items;
+    }
+
+    private ArrayList<ProjectFileBean> getTabItems() {
         hC registry = jC.b(sc_id);
         ArrayList<ProjectFileBean> result = new ArrayList<>();
         if (registry == null) return result;
+        if (selectedTab == TAB_RESPONSIVE) {
+            if (registry.b() != null) result.addAll(registry.b());
+            if (registry.c() != null) result.addAll(registry.c());
+            return result;
+        }
         if (selectedTab == TAB_CUSTOM_VIEW) {
             ArrayList<ProjectFileBean> customViews = registry.c();
             if (customViews != null) {
@@ -186,10 +268,16 @@ public class ViewSelectorActivity extends BaseAppCompatActivity {
     /** Shows the active tab's item count without adding badges or counts to inactive tabs. */
     private void updateTabCounts() {
         if (binding == null || selectedTab < 0) return;
-        int count = getCurrentItems().size();
-        binding.optionView.setText(selectedTab == TAB_ACTIVITY ? "Activity (" + count + ")" : "Activity");
-        binding.optionFragment.setText(selectedTab == TAB_FRAGMENT ? "Fragment (" + count + ")" : "Fragment");
-        binding.optionCustomView.setText(selectedTab == TAB_CUSTOM_VIEW ? "Custom View (" + count + ")" : "Custom View");
+        int previous = selectedTab;
+        selectedTab = TAB_ACTIVITY;
+        binding.optionView.setText("Activity (" + getTabItems().size() + ")");
+        selectedTab = TAB_FRAGMENT;
+        binding.optionFragment.setText("Fragment (" + getTabItems().size() + ")");
+        selectedTab = TAB_CUSTOM_VIEW;
+        binding.optionCustomView.setText("Custom View (" + getTabItems().size() + ")");
+        selectedTab = TAB_RESPONSIVE;
+        binding.optionResponsive.setText("Responsive (" + getTabItems().size() + ")");
+        selectedTab = previous;
     }
 
     private ArrayList<ProjectFileBean> getAllScreenItems() {
@@ -490,7 +578,7 @@ public class ViewSelectorActivity extends BaseAppCompatActivity {
     }
 
     private String getExportKey(ProjectFileBean item) {
-        if (item == null || item.fileName == null) return "";
+        if (item == null || item.fileName == null || selectedTab == TAB_RESPONSIVE) return "";
         if (item.fileType == ProjectFileBean.PROJECT_FILE_TYPE_CUSTOM_VIEW) return "custom:" + item.fileName;
         if (isFragmentItem(item)) return "fragment:" + item.fileType + ":" + item.fileName;
         if (item.fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY) return "activity:" + item.fileName;
@@ -525,14 +613,40 @@ public class ViewSelectorActivity extends BaseAppCompatActivity {
         }
     }
 
+    private ArrayList<String> getCurrentExportKeys() {
+        ArrayList<String> keys = new ArrayList<>();
+        for (ProjectFileBean item : getCurrentItems()) {
+            String key = getExportKey(item);
+            if (!key.isEmpty()) keys.add(key);
+        }
+        return keys;
+    }
+
+    private void toggleSelectAll() {
+        ArrayList<String> keys = getCurrentExportKeys();
+        if (selectedForExport.containsAll(keys)) {
+            selectedForExport.removeAll(keys);
+        } else {
+            selectedForExport.addAll(keys);
+        }
+        viewSelectorAdapter.notifyDataSetChanged();
+        updateExportActions();
+    }
+
     private void updateExportActions() {
+        ArrayList<String> keys = getCurrentExportKeys();
+        binding.selectAll.setEnabled(!keys.isEmpty());
+        binding.selectAll.setText(!keys.isEmpty() && selectedForExport.containsAll(keys)
+                ? "Deselect all" : "Select all");
         boolean hasSelection = !selectedForExport.isEmpty();
         boolean showCreate = !hasSelection;
         binding.createNewView.setText(selectedTab == TAB_ACTIVITY ? "Create new activity"
                 : selectedTab == TAB_FRAGMENT ? "Create new fragment" : "Create custom view");
-        setFabShown(binding.createNewView, showCreate);
-        setFabShown(binding.fabImportViews, !hasSelection);
-        setFabShown(binding.fabExportSelected, hasSelection);
+        boolean responsive = selectedTab == TAB_RESPONSIVE;
+        binding.selectAll.setVisibility(responsive ? View.GONE : View.VISIBLE);
+        setFabShown(binding.createNewView, showCreate && !responsive);
+        setFabShown(binding.fabImportViews, !hasSelection && !responsive);
+        setFabShown(binding.fabExportSelected, hasSelection && !responsive);
     }
 
     private void startProjectImport() {
@@ -864,7 +978,27 @@ public class ViewSelectorActivity extends BaseAppCompatActivity {
             selectedTab = resolveInitialTab();
         }
 
-        binding.optionsSelector.check(selectedTab == TAB_CUSTOM_VIEW ? R.id.option_custom_view
+        repairFragments();
+        binding.searchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+                searchQuery = text.toString().trim().toLowerCase(Locale.ROOT);
+                if (viewSelectorAdapter != null) {
+                    viewSelectorAdapter.notifyDataSetChanged();
+                    updateExportActions();
+                }
+            }
+
+            @Override
+            public void afterTextChanged(Editable text) {
+            }
+        });
+        binding.optionsSelector.check(selectedTab == TAB_RESPONSIVE ? R.id.option_responsive
+                : selectedTab == TAB_CUSTOM_VIEW ? R.id.option_custom_view
                 : selectedTab == TAB_FRAGMENT ? R.id.option_fragment : R.id.option_view);
         binding.emptyMessage.setText(R.string.design_manager_view_message_no_view);
         viewSelectorAdapter = new ViewSelectorAdapter();
@@ -889,6 +1023,7 @@ public class ViewSelectorActivity extends BaseAppCompatActivity {
                 if (checkedId == R.id.option_view) selectedTab = TAB_ACTIVITY;
                 else if (checkedId == R.id.option_fragment) selectedTab = TAB_FRAGMENT;
                 else if (checkedId == R.id.option_custom_view) selectedTab = TAB_CUSTOM_VIEW;
+                else if (checkedId == R.id.option_responsive) selectedTab = TAB_RESPONSIVE;
                 fabScrollHidden = false;
                 binding.listXml.stopScroll();
                 binding.listXml.scrollToPosition(0);
@@ -926,7 +1061,8 @@ public class ViewSelectorActivity extends BaseAppCompatActivity {
                 }
             }
         });
-        binding.container.setOnClickListener(v -> finish());
+        binding.close.setOnClickListener(v -> finish());
+        binding.selectAll.setOnClickListener(v -> toggleSelectAll());
         overridePendingTransition(R.anim.ani_fade_in, R.anim.ani_fade_out);
 
         UI.addSystemWindowInsetToPadding(binding.container, true, true, true, false);
@@ -1073,6 +1209,12 @@ public class ViewSelectorActivity extends BaseAppCompatActivity {
             row.actionContainer.setVisibility(View.VISIBLE);
             row.tvFilename.setText(item.getXmlName());
             bindSelection(row.chkSelect, exportKey, checked);
+            if (selectedTab == TAB_RESPONSIVE) {
+                row.imgEdit.setVisibility(View.GONE);
+                row.tvFilename.setText(item.getXmlName() + variantSummary(item));
+            } else {
+                row.imgEdit.setVisibility(View.VISIBLE);
+            }
         }
 
         private void bindSelection(CompoundButton checkbox, String exportKey, boolean checked) {
@@ -1153,6 +1295,10 @@ public class ViewSelectorActivity extends BaseAppCompatActivity {
                     int position = getBindingAdapterPosition();
                     ProjectFileBean clickedFile = getItemAt(position);
                     if (clickedFile == null) return;
+                    if (selectedTab == TAB_RESPONSIVE) {
+                        showVariantDialog(clickedFile);
+                        return;
+                    }
                     selectedItem = position;
                     projectFile = clickedFile;
                     Intent intent = new Intent();

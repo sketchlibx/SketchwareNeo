@@ -1,5 +1,7 @@
 package com.besome.sketch.editor.view.palette;
 
+import com.besome.sketch.editor.view.WidgetCatalog;
+
 import static pro.sketchware.utility.SketchwareUtil.dpToPx;
 
 import android.content.Context;
@@ -9,6 +11,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import java.util.function.Consumer;
 import android.widget.TextView;
 
 import com.besome.sketch.lib.ui.CustomScrollView;
@@ -60,6 +63,9 @@ public class PaletteWidget extends LinearLayout {
     private TextView titleLayouts;
     private TextView titleWidgets;
     private CustomScrollView scrollView;
+
+    public PaletteWidget mirror;
+    public WidgetCatalog catalog;
 
     public PaletteWidget(Context context) {
         super(context);
@@ -149,6 +155,7 @@ public class PaletteWidget extends LinearLayout {
     }
 
     public void removeWidgetLayouts() {
+        if (catalog != null) catalog.clear(true);
         layoutContainer.removeAllViews();
     }
 
@@ -165,10 +172,12 @@ public class PaletteWidget extends LinearLayout {
     }
 
     public void removeWidgets() {
+        if (catalog != null) catalog.clear(false);
         widgetsContainer.removeAllViews();
     }
 
     public void extraTitle(String title, int targetType) {
+        if (catalog != null) catalog.addTitle(title, targetType == 0);
         LinearLayout target = targetType == 0 ? layoutContainer : widgetsContainer;
 
         TextView titleView = new TextView(getContext());
@@ -247,6 +256,7 @@ public class PaletteWidget extends LinearLayout {
             case "CollapsingToolbarLayout" -> new IconCollapsingToolbar(context);
             case "SwipeRefreshLayout" -> new IconSwipeRefreshLayout(context);
             case "RadioGroup" -> new IconRadioGroup(context);
+            case "GridLayout" -> new IconGridLayout(context);
             case "CardView" -> new IconCardView(context);
             case "TextInputLayout" -> new IconTextInputLayout(context);
             case "RelativeLayout" -> new IconRelativeLayout(context);
@@ -291,6 +301,12 @@ public class PaletteWidget extends LinearLayout {
     public void setLayoutVisible(int visibility) {
         layoutContainer.setVisibility(visibility);
         titleLayouts.setVisibility(visibility);
+    }
+
+    public void setOnScrollDirectionListener(Consumer<Boolean> listener) {
+        scrollView.setOnScrollChangeListener((view, scrollX, scrollY, oldX, oldY) -> {
+            if (scrollY != oldY) listener.accept(scrollY > oldY);
+        });
     }
 
     public void setScrollEnabled(boolean scrollEnabled) {

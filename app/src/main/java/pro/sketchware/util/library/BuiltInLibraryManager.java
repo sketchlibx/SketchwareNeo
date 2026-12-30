@@ -3,6 +3,8 @@ package pro.sketchware.util.library;
 import android.util.Log;
 
 import java.util.ArrayList;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 
@@ -10,6 +12,7 @@ import a.a.a.Jp;
 import a.a.a.ProjectBuilder;
 import mod.jbk.build.BuiltInLibraries;
 import mod.jbk.editor.manage.library.ExcludeBuiltInLibrariesActivity;
+import pro.sketchware.activities.editor.gradle.BuiltInArtifacts;
 
 /**
  * A class to keep track of a project's built-in libraries.
@@ -23,7 +26,11 @@ public class BuiltInLibraryManager {
 
     private final ArrayList<String> directlyRequestedLibraryNames = new ArrayList<>();
 
+    private final Set<String> superseded;
+    private final Set<String> skippedLibraries = new HashSet<>();
+
     public BuiltInLibraryManager(String projectId) {
+        superseded = BuiltInArtifacts.supersededLibraries(projectId);
         excludedLibraries = ExcludeBuiltInLibrariesActivity.getExcludedLibraries(projectId);
     }
 
@@ -51,7 +58,8 @@ public class BuiltInLibraryManager {
         }
 
         Optional<BuiltInLibraries.BuiltInLibrary> library = BuiltInLibraries.BuiltInLibrary.ofName(libraryName);
-        if (!library.isPresent() || !excludedLibraries.contains(library.get())) {
+        boolean replaced = superseded.contains(libraryName);
+        if (!replaced && (!library.isPresent() || !excludedLibraries.contains(library.get()))) {
             if (!libraryNames.contains(libraryName)) {
                 Log.d(ProjectBuilder.TAG, "Added built-in library \"" + libraryName + "\" to project's dependencies");
                 libraryNames.add(libraryName);
@@ -60,8 +68,8 @@ public class BuiltInLibraryManager {
             } else {
                 Log.v(ProjectBuilder.TAG, "Didn't add built-in library \"" + libraryName + "\" to project's dependencies again");
             }
-        } else {
-            Log.v(ProjectBuilder.TAG, "Didn't add built-in library \"" + libraryName + "\" to project's dependencies as it's excluded");
+        } else if (skippedLibraries.add(libraryName)) {
+            Log.v(ProjectBuilder.TAG, "Didn't add built-in library \"" + libraryName + "\" to project's dependencies as it's excluded or replaced by a newer local version");
             Log.v(ProjectBuilder.TAG, "Adding its dependencies though");
             addDependencies(libraryName);
         }

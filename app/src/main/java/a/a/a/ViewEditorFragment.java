@@ -170,9 +170,9 @@ public class ViewEditorFragment extends qA {
         if (density <= 0f) density = 1f;
         int defaultWidth = Math.max(240, Math.round(getResources().getDisplayMetrics().widthPixels / density));
         int defaultHeight = Math.max(400, Math.round(getResources().getDisplayMetrics().heightPixels / density));
-        int previewWidth = previewPreferences.getInt("width_" + sc_id, defaultWidth);
-        int previewHeight = previewPreferences.getInt("height_" + sc_id, defaultHeight);
-        boolean previewFrame = previewPreferences.getBoolean("frame_" + sc_id, false);
+        int previewWidth = previewPreferences.getInt("width", defaultWidth);
+        int previewHeight = previewPreferences.getInt("height", defaultHeight);
+        boolean previewFrame = previewPreferences.getBoolean("frame", false);
         viewEditor.setPreviewDeviceSettings(previewWidth, previewHeight, previewFrame);
         viewEditor.h();
         viewProperty.a(sc_id, this.projectFileBean);
@@ -609,6 +609,7 @@ public class ViewEditorFragment extends qA {
         viewEditor.addWidgetLayout(PaletteWidget.a.c, "");
         viewEditor.addWidgetLayout(PaletteWidget.a.d, "");
         viewEditor.extraWidgetLayout("", "RadioGroup");
+        viewEditor.extraWidgetLayout("", "GridLayout");
         viewEditor.extraWidgetLayout("", "RelativeLayout");
         
         viewEditor.extraWidgetLayout("", "ConstraintLayout");
@@ -746,6 +747,18 @@ public class ViewEditorFragment extends qA {
 
     public void adjustPreviewZoom(float multiplier) {
         if (viewEditor != null) viewEditor.adjustPreviewZoom(multiplier);
+    }
+
+    public void showAddWidget() {
+        if (viewEditor != null) viewEditor.showAddWidget();
+    }
+
+    public boolean dismissAddWidget() {
+        return viewEditor != null && viewEditor.dismissAddWidget();
+    }
+
+    public void showCanvasSettings() {
+        if (viewEditor != null) viewEditor.showCanvasSettings();
     }
 
     public void resetPreviewZoom() {

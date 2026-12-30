@@ -4,17 +4,52 @@
     android:id="@+id/container"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#80000000"
+    android:background="?attr/colorSurface"
     android:focusable="true"
-    android:focusableInTouchMode="true"
-    android:paddingTop="36dp">
+    android:focusableInTouchMode="true">
 
     <LinearLayout
         android:id="@+id/selector_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
-        
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="12dp">
+
+            <ImageButton
+                android:id="@+id/close"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Close"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_mtrl_close"
+                app:tint="?attr/colorOnSurface" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="Screens"
+                android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:textColor="?attr/colorOnSurface" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/select_all"
+                style="?attr/borderlessButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Select all" />
+        </LinearLayout>
+
         <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -24,7 +59,7 @@
 
         <com.google.android.material.button.MaterialButtonToggleGroup
             android:id="@+id/options_selector"
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="16dp"
             android:padding="4dp"
@@ -35,55 +70,103 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/option_view"
                 style="@style/Widget.Material3Expressive.Button.OutlinedButton"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
                 android:minWidth="0dp"
                 android:minHeight="44dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
+                android:paddingHorizontal="18dp"
                 android:text="Activity"
                 android:textColor="@color/view_selector_tab_text"
                 android:textSize="12sp"
                 android:textStyle="bold"
+                app:backgroundTint="@color/view_selector_tab_background"
                 app:cornerRadius="16dp"
                 app:strokeWidth="0dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/option_fragment"
                 style="@style/Widget.Material3Expressive.Button.OutlinedButton"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
                 android:minWidth="0dp"
                 android:minHeight="44dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
+                android:paddingHorizontal="18dp"
                 android:text="Fragment"
                 android:textColor="@color/view_selector_tab_text"
                 android:textSize="12sp"
                 android:textStyle="bold"
+                app:backgroundTint="@color/view_selector_tab_background"
                 app:cornerRadius="16dp"
                 app:strokeWidth="0dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/option_custom_view"
                 style="@style/Widget.Material3Expressive.Button.OutlinedButton"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
                 android:minWidth="0dp"
                 android:minHeight="44dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
+                android:paddingHorizontal="18dp"
                 android:text="Custom View"
                 android:textColor="@color/view_selector_tab_text"
                 android:textSize="12sp"
                 android:textStyle="bold"
+                app:backgroundTint="@color/view_selector_tab_background"
+                app:cornerRadius="16dp"
+                app:strokeWidth="0dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/option_responsive"
+                style="@style/Widget.Material3Expressive.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:minHeight="44dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:paddingHorizontal="18dp"
+                android:text="Responsive"
+                android:textColor="@color/view_selector_tab_text"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                app:backgroundTint="@color/view_selector_tab_background"
                 app:cornerRadius="16dp"
                 app:strokeWidth="0dp" />
         </com.google.android.material.button.MaterialButtonToggleGroup>
         </HorizontalScrollView>
+
+        <com.google.android.material.textfield.TextInputLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="8dp"
+            app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
+            app:boxBackgroundMode="filled"
+            app:boxCornerRadiusBottomEnd="28dp"
+            app:boxCornerRadiusBottomStart="28dp"
+            app:boxCornerRadiusTopEnd="28dp"
+            app:boxCornerRadiusTopStart="28dp"
+            app:boxStrokeWidth="0dp"
+            app:boxStrokeWidthFocused="0dp"
+            app:endIconMode="clear_text"
+            app:hintEnabled="false"
+            app:startIconDrawable="@drawable/ic_mtrl_search">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/search_input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Search screens"
+                android:imeOptions="flagNoExtractUi"
+                android:inputType="text"
+                android:textSize="14sp" />
+        </com.google.android.material.textfield.TextInputLayout>
         
         <FrameLayout
             android:id="@+id/selector_list_container"
@@ -95,7 +178,7 @@
                 android:id="@+id/list_xml"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="8dp"
                 android:clipToPadding="false"
                 android:paddingBottom="104dp"
                 app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
@@ -107,7 +190,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
-                android:textColor="#ffffffff"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp" />
         </FrameLayout>
     </LinearLayout>

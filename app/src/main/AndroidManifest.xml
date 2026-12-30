@@ -549,6 +549,9 @@
             android:process=":compiler"
             android:exported="false" />
             
+        <receiver
+            android:name=".activities.editor.gradle.GradleSyncCancelReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

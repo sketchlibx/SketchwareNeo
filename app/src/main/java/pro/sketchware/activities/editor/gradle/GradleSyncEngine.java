@@ -265,6 +265,23 @@ public final class GradleSyncEngine {
         return !manifest.isFile() || new File(dir, "config").isFile();
     }
 
+    @Nullable
+    private static String newerEnabledLocal(GradleDependency dep, List<LocalLibrary> all, Set<String> enabledNames) {
+        if (dep.version == null || dep.version.isEmpty()) return null;
+        String prefix = dep.key() + ":";
+        for (LocalLibrary library : all) {
+            String coordinate = library.getMavenDependency();
+            if (coordinate == null || !coordinate.startsWith(prefix) || !enabledNames.contains(library.getName())
+                    || !folderComplete(library.getName())) {
+                continue;
+            }
+            if (BuiltInArtifacts.compareVersions(coordinate.substring(prefix.length()), dep.version) >= 0) {
+                return library.getName();
+            }
+        }
+        return null;
+    }
+
     private static Row inspectOne(String scId, GradleDependency dep, Store store, List<LocalLibrary> all, Set<String> enabledNames) {
         if (!isConsumedConfiguration(dep.configuration)) {
             return new Row(dep, DepState.SKIPPED, null,
@@ -293,6 +310,11 @@ public final class GradleSyncEngine {
             }
         }
         if (folders.isEmpty()) {
+            String local = newerEnabledLocal(dep, all, enabledNames);
+            if (local != null) {
+                return new Row(dep, DepState.READY, null, "Provided by local library " + local,
+                        Collections.emptyList(), 0);
+            }
             return new Row(dep, DepState.PENDING, null, null, Collections.emptyList(), 0);
         }
         long bytes = 0;

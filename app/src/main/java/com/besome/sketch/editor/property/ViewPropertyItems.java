@@ -749,6 +749,7 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
         }
 
         Gx classInfo = bean.getClassInfo();
+        syncParentType(bean);
         Gx parentClassInfo = bean.getParentClassInfo();
         a(bean, "property_layout_width");
         a(bean, "property_layout_height");
@@ -781,6 +782,27 @@ public class ViewPropertyItems extends LinearLayout implements Kw, View.OnClickL
             if (parentClassInfo.a("ScrollView") || parentClassInfo.a("HorizontalScrollView")) {
                 a(bean, "property_layout_gravity");
             }
+        }
+    }
+
+    private void syncParentType(ViewBean bean) {
+        if (e == null || bean.parent == null) return;
+        int parentType = "root".equals(bean.parent) ? bean.parentType : -1;
+        if (!"root".equals(bean.parent)) {
+            for (ViewBean candidate : jC.a(sc_id).d(e.getXmlName())) {
+                if (bean.parent.equals(candidate.id)) {
+                    parentType = candidate.type;
+                    break;
+                }
+            }
+        }
+        if (parentType == -1) {
+            if (!"root".equals(bean.parent)) return;
+            parentType = ViewBean.VIEW_TYPE_LAYOUT_LINEAR;
+        }
+        if (bean.parentType != parentType) {
+            bean.parentType = parentType;
+            bean.parentClassInfo = null;
         }
     }
 

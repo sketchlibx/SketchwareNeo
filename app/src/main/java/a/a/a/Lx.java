@@ -1067,7 +1067,7 @@ public class Lx {
                     "LayoutInflater _inflater = getLayoutInflater();\r\n" +
                     "View _view = _v;\r\n" +
                     "if (_view == null) {\r\n" +
-                    "_view = _inflater.inflate(R.layout." + itemResourceName + ", null);\r\n" +
+                    "_view = _inflater.inflate(R.layout." + itemResourceName + ", _container, false);\r\n" +
                     "}\r\n";
 
             if (!TextUtils.isEmpty(initializers)) {

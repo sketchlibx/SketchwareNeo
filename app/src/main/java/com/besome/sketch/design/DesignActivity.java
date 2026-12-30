@@ -601,10 +601,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     }
 
     private void handleDesignBack() {
-        if (previewFullscreen) {
-            setPreviewFullscreen(false);
-            return;
-        }
+        if (viewTabAdapter != null && viewTabAdapter.dismissAddWidget()) return;
         if (drawer != null && drawer.isDrawerVisible(GravityCompat.END)) {
             drawer.closeDrawer(GravityCompat.END);
             return;
@@ -612,6 +609,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         if (viewTabAdapter != null && viewTabAdapter.dismissTreeDrawer()) return;
         if (viewTabAdapter != null && viewTabAdapter.isPropertyViewVisible()) {
             hideViewPropertyView();
+            return;
+        }
+        if (previewFullscreen) {
+            setPreviewFullscreen(false);
             return;
         }
         if (currentTabNumber > 0) {
@@ -640,9 +641,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         TextInputEditText heightInput = sheet.findViewById(R.id.device_height_input);
 
         SharedPreferences preferences = getSharedPreferences("design_preview", MODE_PRIVATE);
-        String widthKey = "width_" + sc_id;
-        String heightKey = "height_" + sc_id;
-        String frameKey = "frame_" + sc_id;
+        String widthKey = "width";
+        String heightKey = "height";
+        String frameKey = "frame";
         float density = getResources().getDisplayMetrics().density;
         if (density <= 0f) density = 1f;
         int defaultWidth = Math.max(240, Math.round(getResources().getDisplayMetrics().widthPixels / density));
@@ -781,7 +782,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             sc_id = savedInstanceState.getString("sc_id");
         }
         previewZoomLocked = getSharedPreferences("design_preview", MODE_PRIVATE)
-                .getBoolean("zoom_locked_" + sc_id, false);
+                .getBoolean("zoom_locked", false);
 
         r = new DB(getApplicationContext(), "P1");
         t = new DB(getApplicationContext(), "P12");
@@ -818,6 +819,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         textZoomPercent.setOnLongClickListener(v -> {
             showPreviewZoomPopup(v);
             return true;
+        });
+        binding.btnCanvas.setOnClickListener(v -> {
+            if (viewTabAdapter != null) viewTabAdapter.showCanvasSettings();
         });
         btnAiTools = binding.btnAiTools;
         btnAiTools.setOnClickListener(v -> showAiToolsSheet());
@@ -1275,6 +1279,19 @@ private void checkAndInitGit() {
         }).start();
     }
 
+    public boolean isPreviewZoomLocked() {
+        return previewZoomLocked;
+    }
+
+    public void onPreviewZoomChanged(int percent) {
+        if (textZoomPercent != null) textZoomPercent.setText(percent + "%");
+    }
+
+    public void setPreviewToolsVisible(boolean visible) {
+        if (aiPreviewTools == null) return;
+        aiPreviewTools.setVisibility(visible && viewPager.getCurrentItem() == 0 ? View.VISIBLE : View.GONE);
+    }
+
     private void stepPreviewZoom(float delta) {
         if (currentTabNumber != 0 || viewTabAdapter == null || previewZoomLocked) return;
         textZoomPercent.setText(viewTabAdapter.stepPreviewZoom(delta) + "%");
@@ -1420,7 +1437,7 @@ private void checkAndInitGit() {
         lockZoom.setOnCheckedChangeListener((button, checked) -> {
             previewZoomLocked = checked;
             getSharedPreferences("design_preview", MODE_PRIVATE).edit()
-                    .putBoolean("zoom_locked_" + sc_id, checked).apply();
+                    .putBoolean("zoom_locked", checked).apply();
             updateLockState.run();
         });
         zoomSlider.addOnChangeListener((slider, value, fromUser) -> {

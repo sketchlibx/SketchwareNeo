@@ -120,6 +120,7 @@ public final class ScreenPackageManager {
     public static final class ExportOptions {
         public final boolean includeLogic;
         public final boolean includeJavaSources;
+        public boolean includeResources = true;
         public ExportOptions(boolean includeLogic, boolean includeJavaSources) {
             this.includeLogic = includeLogic;
             this.includeJavaSources = includeJavaSources;
@@ -153,6 +154,7 @@ public final class ScreenPackageManager {
         public final boolean includesJavaSources;
         public final List<ScreenPayload> screens;
         public final List<JavaSource> javaSources;
+        final List<ScreenResources.Item> resources = new ArrayList<>();
         PackageContent(boolean includesLogic, boolean includesJavaSources, List<ScreenPayload> screens, List<JavaSource> javaSources) {
             this.includesLogic = includesLogic;
             this.includesJavaSources = includesJavaSources;
@@ -267,6 +269,7 @@ public final class ScreenPackageManager {
         int index = 0;
         long expandedBytes = 0L;
 
+        StringBuilder screenData = new StringBuilder();
         try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(output))) {
             for (String name : uniqueNames) {
                 ProjectFileBean source = activityByName.get(name);
@@ -280,6 +283,7 @@ public final class ScreenPackageManager {
                 if (drawer != null) screenJson.put("drawer", beanToJson(drawer));
                 else screenJson.put("drawer", JSONObject.NULL);
                 screenJson.put("data", collectScreenData(data, source, drawer, safeOptions.includeLogic));
+                screenData.append(screenJson);
                 String entryName = "screens/screen_" + index + ".json";
                 byte[] screenBytes = screenJson.toString().getBytes(StandardCharsets.UTF_8);
                 expandedBytes += screenBytes.length;
@@ -308,6 +312,25 @@ public final class ScreenPackageManager {
             JSONArray javaFiles = new JSONArray();
             for (String path : javaEntryNames) javaFiles.put(path);
             manifest.put("javaFiles", javaFiles);
+
+            JSONArray resources = new JSONArray();
+            if (safeOptions.includeResources) {
+                Set<String> written = new HashSet<>();
+                for (ScreenResources.Item item : ScreenResources.collectUsed(projectId, screenData.toString())) {
+                    String entryName = "resources/" + item.kind + "/" + item.fileName;
+                    if (!written.add(entryName)) continue;
+                    if (item.bytes.length > MAX_ENTRY_BYTES) throw new IOException("Resource '" + item.name + "' exceeds the 8 MB export limit.");
+                    expandedBytes += item.bytes.length;
+                    if (expandedBytes > MAX_TOTAL_EXPANDED_BYTES) throw new IOException("The screens and their resources exceed the 32 MB package limit.");
+                    putZipEntry(zip, entryName, encryptPackageBytes(item.bytes));
+                    JSONObject resource = new JSONObject();
+                    resource.put("kind", item.kind);
+                    resource.put("name", item.name);
+                    resource.put("file", item.fileName);
+                    resources.put(resource);
+                }
+            }
+            manifest.put("resources", resources);
             byte[] manifestBytes = manifest.toString().getBytes(StandardCharsets.UTF_8);
             expandedBytes += manifestBytes.length;
             if (expandedBytes > MAX_TOTAL_EXPANDED_BYTES) throw new IOException("The selected screens exceed the package size limit.");
@@ -587,6 +610,25 @@ public final class ScreenPackageManager {
             }
             if (!includesJava && !javaSources.isEmpty()) throw new IOException("The manifest omits Java sources but the package contains them.");
 
+            ArrayList<ScreenResources.Item> resourceItems = new ArrayList<>();
+            JSONArray resourceList = manifest.optJSONArray("resources");
+            for (int i = 0; resourceList != null && i < resourceList.length(); i++) {
+                JSONObject resource = resourceList.getJSONObject(i);
+                String kind = resource.getString("kind");
+                String resourceName = resource.getString("name");
+                String fileName = resource.getString("file");
+                if (!ScreenResources.isValid(kind, resourceName, fileName)) throw new IOException("The package contains an invalid resource entry.");
+                String entryName = "resources/" + kind + "/" + fileName;
+                ZipEntry entry = zip.getEntry(entryName);
+                if (entry == null || entry.isDirectory()) throw new IOException("A declared resource is missing: " + resourceName);
+                allowedEntries.add(entryName);
+                byte[] bytes = readBounded(zip.getInputStream(entry), encrypted ? MAX_ENCRYPTED_ENTRY_BYTES : MAX_ENTRY_BYTES);
+                if (encrypted) bytes = decryptPackageBytes(bytes);
+                expandedBytes += bytes.length;
+                if (expandedBytes > MAX_TOTAL_EXPANDED_BYTES) throw new IOException("Resources exceed the package size limit.");
+                resourceItems.add(new ScreenResources.Item(kind, resourceName, fileName, bytes));
+            }
+
             Enumeration<? extends ZipEntry> entries = zip.entries();
             Set<String> seenEntries = new HashSet<>();
             while (entries.hasMoreElements()) {
@@ -602,7 +644,9 @@ public final class ScreenPackageManager {
             for (ScreenPayload screen : screens) {
                 if (!originalNames.add(screen.screen.fileName.toLowerCase(Locale.ROOT))) throw new IOException("The package contains duplicate screen names.");
             }
-            return new PackageContent(includesLogic, includesJava, screens, javaSources);
+            PackageContent content = new PackageContent(includesLogic, includesJava, screens, javaSources);
+            content.resources.addAll(resourceItems);
+            return content;
         } catch (JsonParseException e) {
             throw new IOException("The screen package contains invalid JSON.", e);
         }
@@ -768,7 +812,15 @@ public final class ScreenPackageManager {
                 installedJavaFiles.add(javaWrite.destination);
             }
 
-            return new Result(true, "Imported " + plans.size() + " screen" + (plans.size() == 1 ? "" : "s")
+            String resourceNote = "";
+            try {
+                int added = ScreenResources.install(targetProjectId, content.resources);
+                if (added > 0) resourceNote = "Added " + added + " image, sound or font resource(s). ";
+            } catch (Exception exception) {
+                resourceNote = "Some resources could not be added: " + exception.getMessage() + ". ";
+            }
+
+            return new Result(true, resourceNote + "Imported " + plans.size() + " screen" + (plans.size() == 1 ? "" : "s")
                     + (includeLogic ? " with layout and logic data" : " as visual layouts")
                     + (installedJavaFiles.isEmpty() ? ". You can now open and edit the screen in Sketchware Neo." : " and " + installedJavaFiles.size() + " Java source file(s). Review imported Java code before building."), null);
         } catch (Exception exception) {

@@ -1,6 +1,7 @@
 package pro.sketchware.activities.ide;
 
 import android.app.Activity;
+import android.content.res.ColorStateList;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
@@ -18,6 +19,7 @@ import java.util.Set;
 import mod.sketchlibx.project.editor.BlocksConverter;
 import pro.sketchware.R;
 import pro.sketchware.databinding.SheetIdeConvertBinding;
+import pro.sketchware.utility.ThemeUtils;
 
 public class IdeConvertSheet {
 
@@ -108,6 +110,9 @@ public class IdeConvertSheet {
         Chip chip = new Chip(activity);
         chip.setId(View.generateViewId());
         chip.setCheckable(true);
+        chip.setCheckedIconVisible(true);
+        chip.setCheckedIconResource(R.drawable.ic_mtrl_check);
+        chip.setCheckedIconTint(ColorStateList.valueOf(ThemeUtils.getColor(activity, R.attr.colorPrimary)));
         chip.setText(changed.contains(key) ? sync.title(key) + " •" : sync.title(key));
         chip.setTag(key);
         chip.setOnClickListener(v -> select(key));

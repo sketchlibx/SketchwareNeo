@@ -3,16 +3,22 @@ package com.besome.sketch.editor.view;
 import android.animation.ObjectAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
+import com.google.android.material.button.MaterialButton;
+import com.besome.sketch.design.DesignActivity;
+import android.content.ContextWrapper;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Vibrator;
 import android.util.AttributeSet;
 import android.util.Log;
+import android.transition.TransitionManager;
+import android.transition.ChangeBounds;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.widget.ImageButton;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
@@ -28,6 +34,7 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.view.animation.DecelerateInterpolator;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.StringRes;
 import androidx.appcompat.content.res.AppCompatResources;
 
@@ -65,6 +72,7 @@ import a.a.a.bB;
 import a.a.a.cC;
 import a.a.a.cy;
 import a.a.a.jC;
+import pro.sketchware.databinding.ViewCanvasToolsBinding;
 import a.a.a.oB;
 import a.a.a.uy;
 import a.a.a.wB;
@@ -75,11 +83,12 @@ import mod.jbk.util.LogUtil;
 import pro.sketchware.R;
 import com.besome.sketch.editor.manage.library.material3.Material3LibraryManager;
 import pro.sketchware.utility.ThemeUtils;
+import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.widgets.IconCustomWidget;
 import pro.sketchware.widgets.WidgetsCreatorManager;
 
 @SuppressLint({"ClickableViewAccessibility", "SetTextI18n"})
-public class ViewEditor extends RelativeLayout implements View.OnClickListener, View.OnTouchListener {
+public class ViewEditor extends RelativeLayout implements View.OnClickListener, View.OnTouchListener, CanvasTools.Host {
     private final int[] posDummy = new int[2];
     private final Handler handler = new Handler();
     public boolean isLayoutChanged = true;
@@ -110,6 +119,25 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
     private boolean phoneFrameEnabled;
     private boolean previewFullscreen;
     private float previewZoom = 1f;
+    private ScaleGestureDetector pinchDetector;
+    private ImageButton togglePalette;
+    private CanvasTools canvasTools;
+    private MaterialButton addWidgetButton;
+    private boolean animateCanvas;
+    private boolean sheetDragStarted;
+    private float sheetDownX;
+    private float sheetDownY;
+    private boolean paletteHidden;
+    private boolean pinching;
+    private boolean panning;
+    private float panX;
+    private float panY;
+    private float lastPanX;
+    private float lastPanY;
+    private float frameBaseX;
+    private float frameBaseY;
+    private float frameWidth;
+    private float frameHeight;
     private String b;
     private int screenType;
     private boolean da = true;
@@ -299,6 +327,32 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
 
     @Override
     public boolean onTouch(View view, MotionEvent motionEvent) {
+        boolean fromSheet = canvasTools.isSheetItem(view);
+        int before = fromSheet ? widgetCount() : 0;
+        int action = motionEvent.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            sheetDragStarted = false;
+            sheetDownX = motionEvent.getRawX();
+            sheetDownY = motionEvent.getRawY();
+        }
+        boolean handled = handleTouch(view, motionEvent);
+        int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        if (fromSheet && action == MotionEvent.ACTION_UP && !sheetDragStarted
+                && Math.abs(motionEvent.getRawX() - sheetDownX) < slop
+                && Math.abs(motionEvent.getRawY() - sheetDownY) < slop) {
+            canvasTools.getCatalog().togglePin(view);
+        }
+        if (fromSheet && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
+            canvasTools.onDragFinished(widgetCount() > before);
+        }
+        return handled;
+    }
+
+    private int widgetCount() {
+        return jC.a(a).d(projectFileBean.getXmlName()).size();
+    }
+
+    private boolean handleTouch(View view, MotionEvent motionEvent) {
         String str;
         int actionMasked = motionEvent.getActionMasked();
         if (motionEvent.getPointerId(motionEvent.getActionIndex()) > 0) {
@@ -566,6 +620,7 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
         isLayoutChanged = true;
         requestLayout();
         invalidate();
+        notifyZoomChanged();
     }
 
     public void resetPreviewZoom() {
@@ -573,9 +628,12 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
         isLayoutChanged = true;
         requestLayout();
         invalidate();
+        resetPan();
+        notifyZoomChanged();
     }
 
     public int stepPreviewZoom(float delta) {
+        animateCanvas = true;
         previewZoom = Math.max(0.25f, Math.min(2f, Math.round((previewZoom + delta) * 10f) / 10f));
         isLayoutChanged = true;
         requestLayout();
@@ -588,6 +646,7 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
         isLayoutChanged = true;
         requestLayout();
         invalidate();
+        notifyZoomChanged();
     }
 
     public int getPreviewZoomPercent() {
@@ -596,7 +655,258 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
 
     public void setPreviewFullscreen(boolean fullscreen) {
         previewFullscreen = fullscreen;
-        if (layoutPalette != null) layoutPalette.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
+        if (layoutPalette != null) {
+            layoutPalette.animate().cancel();
+            layoutPalette.setTranslationX(0f);
+            layoutPalette.setVisibility(fullscreen || paletteHidden ? View.GONE : View.VISIBLE);
+        }
+        if (togglePalette != null) togglePalette.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
+        isLayoutChanged = true;
+        requestLayout();
+    }
+
+    private void setupCanvas(Context context) {
+        float density = getResources().getDisplayMetrics().density;
+        applyCanvasStyle();
+        setupAddWidgetButton();
+
+        togglePalette = findViewById(R.id.toggle_palette);
+        togglePalette.setRotation(180f);
+        togglePalette.setOnClickListener(v -> setPaletteHidden(!paletteHidden));
+
+        pinchDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override
+            public boolean onScale(@NonNull ScaleGestureDetector detector) {
+                if (!isZoomLocked()) adjustPreviewZoom(detector.getScaleFactor());
+                return true;
+            }
+        });
+    }
+
+    private void applyCanvasStyle() {
+        int background = ThemeUtils.getColor(getContext(), R.attr.colorSurface);
+        int dot = ThemeUtils.getColor(getContext(), R.attr.colorOutlineVariant);
+        if (canvasTools.getCanvasTheme() == CanvasTools.THEME_LIGHT) {
+            background = 0xfff4f5f7;
+            dot = 0xffc3c7d0;
+        } else if (canvasTools.getCanvasTheme() == CanvasTools.THEME_DARK) {
+            background = 0xff121316;
+            dot = 0xff3a3d44;
+        }
+        previewSurface.setBackground(new DottedCanvasDrawable(background,
+                canvasTools.isDotGridEnabled() ? dot : background, getResources().getDisplayMetrics().density));
+    }
+
+    @Override
+    public void onCanvasStyleChanged() {
+        applyCanvasStyle();
+        isLayoutChanged = true;
+        requestLayout();
+    }
+
+    @Override
+    public void rotateDevice() {
+        applyDevice(previewHeightDp, previewWidthDp, phoneFrameEnabled);
+    }
+
+    @Override
+    public String getProjectId() {
+        return a;
+    }
+
+    @Override
+    public String getLayoutName() {
+        return projectFileBean.getXmlName();
+    }
+
+    private void setPaletteHidden(boolean hidden) {
+        paletteHidden = hidden;
+        togglePalette.animate().rotation(hidden ? 0f : 180f).setDuration(180).start();
+        togglePalette.setContentDescription(hidden ? "Show widget panel" : "Hide widget panel");
+        layoutPalette.animate().cancel();
+        if (hidden) {
+            layoutPalette.animate()
+                    .translationX(-layoutPalette.getWidth())
+                    .setDuration(180)
+                    .withEndAction(() -> {
+                        layoutPalette.setVisibility(View.GONE);
+                        layoutPalette.setTranslationX(0f);
+                        refreshPreviewAtDefaultZoom();
+                    })
+                    .start();
+        } else {
+            layoutPalette.setTranslationX(-layoutPalette.getLayoutParams().width);
+            layoutPalette.setVisibility(View.VISIBLE);
+            layoutPalette.animate().translationX(0f).setDuration(180).start();
+            refreshPreviewAtDefaultZoom();
+        }
+    }
+
+    private void refreshPreviewAtDefaultZoom() {
+        post(() -> {
+            resetPan();
+            if (isZoomLocked()) {
+                isLayoutChanged = true;
+                requestLayout();
+            } else {
+                resetPreviewZoom();
+            }
+        });
+    }
+
+    private boolean isOnCanvas(MotionEvent event) {
+        return event.getX() >= previewSurface.getLeft() && event.getX() <= previewSurface.getRight()
+                && event.getY() >= previewSurface.getTop() && event.getY() <= previewSurface.getBottom();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        boolean onCanvas = !canvasTools.isSheetShowing() && isOnCanvas(event);
+        if (action == MotionEvent.ACTION_DOWN) {
+            pinching = false;
+            panning = onCanvas && !isOnFrame(event) && !isOnToggle(event);
+            rememberPan(event);
+            if (panning) getParent().requestDisallowInterceptTouchEvent(true);
+        }
+        if (action == MotionEvent.ACTION_POINTER_DOWN && !pinching && onCanvas) {
+            pinching = true;
+            MotionEvent cancel = MotionEvent.obtain(event);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);
+            cancel.recycle();
+            getParent().requestDisallowInterceptTouchEvent(true);
+        }
+        pinchDetector.onTouchEvent(event);
+        if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) {
+            rememberPan(event);
+        } else if (action == MotionEvent.ACTION_MOVE && (pinching || panning)) {
+            float x = centroid(event, true);
+            float y = centroid(event, false);
+            moveCanvas(x - lastPanX, y - lastPanY);
+            lastPanX = x;
+            lastPanY = y;
+        }
+        if (pinching || panning) return true;
+        boolean handled = super.dispatchTouchEvent(event);
+        return handled || (action == MotionEvent.ACTION_DOWN && onCanvas);
+    }
+
+    private void rememberPan(MotionEvent event) {
+        lastPanX = centroid(event, true);
+        lastPanY = centroid(event, false);
+    }
+
+    private float centroid(MotionEvent event, boolean horizontal) {
+        int skip = event.getActionMasked() == MotionEvent.ACTION_POINTER_UP ? event.getActionIndex() : -1;
+        float total = 0f;
+        int count = 0;
+        for (int i = 0; i < event.getPointerCount(); i++) {
+            if (i == skip) continue;
+            total += horizontal ? event.getX(i) : event.getY(i);
+            count++;
+        }
+        return count == 0 ? 0f : total / count;
+    }
+
+    private boolean isOnFrame(MotionEvent event) {
+        float x = event.getX() - previewSurface.getLeft() - aa.getX();
+        float y = event.getY() - previewSurface.getTop() - aa.getY();
+        return x >= 0 && y >= 0 && x <= frameWidth && y <= frameHeight;
+    }
+
+    private boolean isOnToggle(MotionEvent event) {
+        return isInside(togglePalette, event) || isInside(addWidgetButton, event);
+    }
+
+    private boolean isInside(View view, MotionEvent event) {
+        return view != null && view.getVisibility() == View.VISIBLE
+                && event.getX() >= view.getLeft() && event.getX() <= view.getRight()
+                && event.getY() >= view.getTop() && event.getY() <= view.getBottom();
+    }
+
+    private void moveCanvas(float deltaX, float deltaY) {
+        float limitX = Math.max(previewSurface.getWidth(), frameWidth) * 0.75f;
+        float limitY = Math.max(previewSurface.getHeight(), frameHeight) * 0.75f;
+        panX = Math.max(-limitX, Math.min(limitX, panX + deltaX));
+        panY = Math.max(-limitY, Math.min(limitY, panY + deltaY));
+        aa.setX(frameBaseX + panX);
+        aa.setY(frameBaseY + panY);
+    }
+
+    private void resetPan() {
+        panX = 0f;
+        panY = 0f;
+    }
+
+    private DesignActivity designActivity() {
+        Context current = getContext();
+        while (current instanceof ContextWrapper wrapper) {
+            if (current instanceof DesignActivity activity) return activity;
+            current = wrapper.getBaseContext();
+        }
+        return null;
+    }
+
+    private boolean isZoomLocked() {
+        DesignActivity activity = designActivity();
+        return activity != null && activity.isPreviewZoomLocked();
+    }
+
+    private void notifyZoomChanged() {
+        DesignActivity activity = designActivity();
+        if (activity != null) activity.onPreviewZoomChanged(getPreviewZoomPercent());
+    }
+
+    public void showAddWidget() {
+        canvasTools.showSheet();
+    }
+
+    public void showCanvasSettings() {
+        canvasTools.showSettings();
+    }
+
+    @Override
+    public void onSheetVisibilityChanged(boolean visible) {
+        DesignActivity activity = designActivity();
+        if (activity != null) activity.setPreviewToolsVisible(!visible);
+        if (addWidgetButton != null) addWidgetButton.setVisibility(visible ? View.GONE : View.VISIBLE);
+    }
+
+    @Override
+    public void selectDevice(int widthDp, int heightDp) {
+        applyDevice(widthDp, heightDp, phoneFrameEnabled);
+    }
+
+    @Override
+    public int getDeviceWidth() {
+        return previewWidthDp;
+    }
+
+    @Override
+    public int getDeviceHeight() {
+        return previewHeightDp;
+    }
+
+    @Override
+    public boolean isFrameEnabled() {
+        return phoneFrameEnabled;
+    }
+
+    @Override
+    public void setFrameEnabled(boolean enabled) {
+        applyDevice(previewWidthDp, previewHeightDp, enabled);
+    }
+
+    private void applyDevice(int widthDp, int heightDp, boolean framed) {
+        getContext().getSharedPreferences("design_preview", Context.MODE_PRIVATE).edit()
+                .putInt("width", widthDp)
+                .putInt("height", heightDp)
+                .putBoolean("frame", framed)
+                .apply();
+        resetPan();
+        animateCanvas = true;
+        setPreviewDeviceSettings(widthDp, heightDp, framed);
         isLayoutChanged = true;
         requestLayout();
     }
@@ -605,6 +915,9 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
         wB.a(context, this, R.layout.view_editor);
 
         paletteWidget = findViewById(R.id.palette_widget);
+        canvasTools = new CanvasTools(context, ViewCanvasToolsBinding.bind(findViewById(R.id.canvas_tools)), this);
+        paletteWidget.mirror = canvasTools.getSheetPalette();
+        paletteWidget.catalog = canvasTools.getCatalog();
         paletteFavorite = findViewById(R.id.palette_favorite);
         dummyView = findViewById(R.id.dummy);
         deleteIcon = findViewById(R.id.icon_delete);
@@ -615,6 +928,7 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
         paletteGroup = findViewById(R.id.palette_group);
 
         addPaletteGroupItems();
+        setupCanvas(context);
 
         findViewById(R.id.btn_editproperties).setOnClickListener(this);
         findViewById(R.id.img_close).setOnClickListener(this);
@@ -808,6 +1122,10 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
             }
         }
         paletteWidget.setScrollEnabled(false);
+        if (canvasTools.isSheetItem(currentTouchedView)) {
+            sheetDragStarted = true;
+            canvasTools.onDragStarted(currentTouchedView);
+        }
         paletteFavorite.setScrollEnabled(false);
         if (draggingListener != null) draggingListener.b();
         if (useVibrate) vibrator.vibrate(100L);
@@ -1020,9 +1338,12 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
             deviceHeight = topBars + (int) (160f * density);
         }
 
-        int bezel = phoneFrameEnabled ? Math.max(1, (int) (8f * density)) : 0;
-        int outerWidth = deviceWidth + bezel * 2;
-        int outerHeight = deviceHeight + bezel * 2;
+        int style = Math.max(0, Math.min(DeviceFrameDrawable.ISLAND, canvasTools.getFrameStyle()));
+        int sideBezel = phoneFrameEnabled ? DeviceFrameDrawable.side(style, density) : 0;
+        int topBezel = phoneFrameEnabled ? DeviceFrameDrawable.top(style, density) : 0;
+        int bottomBezel = phoneFrameEnabled ? DeviceFrameDrawable.bottom(style, density) : 0;
+        int outerWidth = deviceWidth + sideBezel * 2;
+        int outerHeight = deviceHeight + topBezel + bottomBezel;
         int reservedBottomSpace = screenType == 0 && da ? (int) (56f * density) : 0;
         int usableSurfaceHeight = Math.max(1, surfaceHeight - reservedBottomSpace);
         int availableWidth = Math.max(1, surfaceWidth - (int) (24f * density));
@@ -1035,33 +1356,28 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
         aa.setLayoutParams(new FrameLayout.LayoutParams(outerWidth, outerHeight));
         GradientDrawable frame = new GradientDrawable();
         frame.setColor(phoneFrameEnabled ? 0xff111318 : ThemeUtils.getColor(getContext(), R.attr.colorSurface));
-        frame.setCornerRadius((phoneFrameEnabled ? 42f : 24f) * density);
-        if (phoneFrameEnabled) {
-            frame.setStroke(Math.max(1, (int) density), ThemeUtils.getColor(getContext(), R.attr.colorOutlineVariant));
-        }
+        frame.setCornerRadius(phoneFrameEnabled ? DeviceFrameDrawable.radius(style, density) : 24f * density);
         aa.setBackground(frame);
-        if (phoneFrameEnabled) {
-            float halfBezel = bezel / 2f;
-            GradientDrawable bezelRing = new GradientDrawable();
-            bezelRing.setColor(Color.TRANSPARENT);
-            bezelRing.setCornerRadius(42f * density - halfBezel);
-            bezelRing.setStroke(bezel, 0xff111318);
-            aa.setForeground(new InsetDrawable(bezelRing, Math.round(halfBezel)));
-        } else {
-            aa.setForeground(null);
-        }
+        aa.setForeground(phoneFrameEnabled ? new DeviceFrameDrawable(style, density) : null);
         aa.setClipChildren(true);
         aa.setClipToPadding(true);
         aa.setClipToOutline(true);
+        float previousScale = aa.getScaleX();
+        float previousX = aa.getX();
+        float previousY = aa.getY();
         aa.setPivotX(0f);
         aa.setPivotY(0f);
         aa.setScaleX(scale);
         aa.setScaleY(scale);
-        aa.setX(frameLeft);
-        aa.setY(frameTop);
+        frameBaseX = frameLeft;
+        frameBaseY = frameTop;
+        frameWidth = outerWidth * scale;
+        frameHeight = outerHeight * scale;
+        aa.setX(frameLeft + panX);
+        aa.setY(frameTop + panY);
 
-        int contentLeft = bezel;
-        int contentTop = bezel;
+        int contentLeft = sideBezel;
+        int contentTop = topBezel;
         if (bgStatus.getVisibility() == View.VISIBLE) {
             bgStatus.setLayoutParams(new FrameLayout.LayoutParams(deviceWidth, statusBarHeight));
             bgStatus.setPivotX(0f);
@@ -1093,12 +1409,53 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
         viewPane.setX(contentLeft);
         viewPane.setY(paneTop);
         isLayoutChanged = false;
+        if (animateCanvas) {
+            animateCanvas = false;
+            float targetScale = aa.getScaleX();
+            float targetX = aa.getX();
+            float targetY = aa.getY();
+            aa.animate().cancel();
+            aa.setScaleX(previousScale);
+            aa.setScaleY(previousScale);
+            aa.setX(previousX);
+            aa.setY(previousY);
+            aa.animate().scaleX(targetScale).scaleY(targetScale).x(targetX).y(targetY)
+                    .setDuration(220).setInterpolator(new DecelerateInterpolator()).start();
+        }
+    }
+
+    private void adopt(View widget, View pinnedCopy, boolean layout) {
+        canvasTools.getCatalog().adopt(widget, pinnedCopy, layout);
+        makeDraggable(widget);
+        makeDraggable(pinnedCopy);
+    }
+
+    public boolean dismissAddWidget() {
+        return canvasTools.dismissSheet();
+    }
+
+    private void setupAddWidgetButton() {
+        addWidgetButton = findViewById(R.id.fab_add_widget);
+        addWidgetButton.setOnClickListener(v -> showAddWidget());
+        paletteWidget.setOnScrollDirectionListener(down -> setAddWidgetTextVisible(!down));
+    }
+
+    private void setAddWidgetTextVisible(boolean visible) {
+        if (visible == (addWidgetButton.getText().length() > 0)) return;
+        TransitionManager.beginDelayedTransition(this, new ChangeBounds().setDuration(160));
+        addWidgetButton.setText(visible ? "Add widget" : "");
+        addWidgetButton.setIconPadding(visible ? SketchwareUtil.dpToPx(4) : 0);
+    }
+
+    private void makeDraggable(View widget) {
+        widget.setClickable(true);
+        widget.setOnTouchListener(this);
     }
 
     public void addWidgetLayout(PaletteWidget.a aVar, String str) {
-        View widget = paletteWidget.a(aVar, str);
-        widget.setClickable(true);
-        widget.setOnTouchListener(this);
+        makeDraggable(paletteWidget.a(aVar, str));
+        adopt(paletteWidget.mirror.a(aVar, str),
+                paletteWidget.mirror.a(aVar, str), true);
     }
 
     public void extraWidgetLayout(String str, String str2) {
@@ -1106,21 +1463,21 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
     }
 
     public void extraWidgetLayout(String str, String str2, String initialCustomView) {
-        View extraWidgetLayout = paletteWidget.extraWidgetLayout(str, str2, initialCustomView);
-        extraWidgetLayout.setClickable(true);
-        extraWidgetLayout.setOnTouchListener(this);
+        makeDraggable(paletteWidget.extraWidgetLayout(str, str2, initialCustomView));
+        adopt(paletteWidget.mirror.extraWidgetLayout(str, str2, initialCustomView),
+                paletteWidget.mirror.extraWidgetLayout(str, str2, initialCustomView), true);
     }
 
     public void addWidget(PaletteWidget.b bVar, String str, String str2, String str3) {
-        View widget = paletteWidget.a(bVar, str, str2, str3);
-        widget.setClickable(true);
-        widget.setOnTouchListener(this);
+        makeDraggable(paletteWidget.a(bVar, str, str2, str3));
+        adopt(paletteWidget.mirror.a(bVar, str, str2, str3),
+                paletteWidget.mirror.a(bVar, str, str2, str3), false);
     }
 
     public void extraWidget(String str, String str2, String str3) {
-        View extraWidget = paletteWidget.extraWidget(str, str2, str3);
-        extraWidget.setClickable(true);
-        extraWidget.setOnTouchListener(this);
+        makeDraggable(paletteWidget.extraWidget(str, str2, str3));
+        adopt(paletteWidget.mirror.extraWidget(str, str2, str3),
+                paletteWidget.mirror.extraWidget(str, str2, str3), false);
     }
 
     private boolean isMaterial3EnabledForCurrentProject() {
@@ -1303,8 +1660,6 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
     }
 
     public void createCustomWidget(HashMap<String, Object> map) {
-        View extraWidget = paletteWidget.customWidget(map);
-        extraWidget.setClickable(true);
         Object position = map.get("position");
         int tagValue = 0;
         if (position instanceof Integer) {
@@ -1312,8 +1667,14 @@ public class ViewEditor extends RelativeLayout implements View.OnClickListener, 
         } else if (position instanceof Double) {
             tagValue = ((Double) position).intValue();
         }
-        extraWidget.setTag(tagValue);
-        extraWidget.setOnTouchListener(this);
+        View widget = paletteWidget.customWidget(map);
+        widget.setTag(tagValue);
+        makeDraggable(widget);
+        View tile = paletteWidget.mirror.customWidget(map);
+        tile.setTag(tagValue);
+        View pinnedCopy = paletteWidget.mirror.customWidget(map);
+        pinnedCopy.setTag(tagValue);
+        adopt(tile, pinnedCopy, false);
     }
 
     enum PaletteGroup {

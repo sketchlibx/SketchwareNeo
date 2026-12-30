@@ -499,19 +499,16 @@ public class AddViewActivity extends BaseAppCompatActivity {
             return;
         }
         int selectedType = getSelectedViewType();
-        int fileType = switch (selectedType) {
-            case VIEW_TYPE_FRAGMENT -> ProjectFileBean.PROJECT_FILE_TYPE_FRAGMENT;
-            case VIEW_TYPE_DIALOG_FRAGMENT -> ProjectFileBean.PROJECT_FILE_TYPE_DIALOG_FRAGMENT;
-            case VIEW_TYPE_BOTTOM_DIALOG_FRAGMENT -> ProjectFileBean.PROJECT_FILE_TYPE_SHEET;
-            default -> ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY;
-        };
-        int options = fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY
+        boolean activity = selectedType != VIEW_TYPE_FRAGMENT && selectedType != VIEW_TYPE_DIALOG_FRAGMENT
+                && selectedType != VIEW_TYPE_BOTTOM_DIALOG_FRAGMENT;
+        int fileType = ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY;
+        int options = activity
                 ? getCurrentOptions() : ProjectFileBean.OPTION_ACTIVITY_SHIFT;
         ProjectFileBean projectFileBean = new ProjectFileBean(fileType, fileName,
                 getSelectedButtonIndex(binding.screenOrientationSelector),
                 getSelectedButtonIndex(binding.keyboardSettingsSelector), options);
         projectFileBean.packageNameOverride = packageOverride;
-        if (fileType == ProjectFileBean.PROJECT_FILE_TYPE_ACTIVITY) saveAdvancedActivityOptions(projectFileBean);
+        if (activity) saveAdvancedActivityOptions(projectFileBean);
         Intent intent = new Intent();
         intent.putExtra("project_file", projectFileBean);
         if (presetName != null) {
