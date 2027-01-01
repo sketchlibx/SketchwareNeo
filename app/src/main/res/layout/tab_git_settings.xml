@@ -12,17 +12,17 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingStart="20dp"
-        android:paddingTop="20dp"
-        android:paddingEnd="20dp"
+        android:paddingStart="16dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="16dp"
         android:paddingBottom="32dp">
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Git identity"
-            android:textAppearance="?attr/textAppearanceTitleLarge"
-            android:textColor="?attr/colorOnSurface"
+            android:textAppearance="?attr/textAppearanceTitleSmall"
+            android:textColor="?attr/colorPrimary"
             android:textStyle="bold" />
 
         <TextView
@@ -40,8 +40,7 @@
             app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
             app:cardCornerRadius="20dp"
             app:cardElevation="0dp"
-            app:strokeColor="?attr/colorOutlineVariant"
-            app:strokeWidth="1dp">
+            app:strokeWidth="0dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -81,10 +80,10 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="18dp"
             android:text="Authentication"
-            android:textAppearance="?attr/textAppearanceTitleLarge"
-            android:textColor="?attr/colorOnSurface"
+            android:textAppearance="?attr/textAppearanceTitleSmall"
+            android:textColor="?attr/colorPrimary"
             android:textStyle="bold" />
 
         <TextView
@@ -102,8 +101,7 @@
             app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
             app:cardCornerRadius="20dp"
             app:cardElevation="0dp"
-            app:strokeColor="?attr/colorOutlineVariant"
-            app:strokeWidth="1dp">
+            app:strokeWidth="0dp">
 
             <com.google.android.material.textfield.TextInputLayout
                                 android:layout_width="match_parent"
@@ -124,10 +122,10 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="18dp"
             android:text="Repository behavior"
-            android:textAppearance="?attr/textAppearanceTitleLarge"
-            android:textColor="?attr/colorOnSurface"
+            android:textAppearance="?attr/textAppearanceTitleSmall"
+            android:textColor="?attr/colorPrimary"
             android:textStyle="bold" />
 
         <com.google.android.material.card.MaterialCardView
@@ -137,8 +135,7 @@
             app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
             app:cardCornerRadius="20dp"
             app:cardElevation="0dp"
-            app:strokeColor="?attr/colorOutlineVariant"
-            app:strokeWidth="1dp">
+            app:strokeWidth="0dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -150,7 +147,8 @@
                     android:id="@+id/switch_auto_fetch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Fetch when Git Client opens" />
+                    android:text="Fetch when Git Client opens"
+                    android:textSize="14sp" />
 
                 <TextView
                     android:layout_width="match_parent"
@@ -165,7 +163,8 @@
                     android:id="@+id/switch_confirm_push"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Confirm before pushing" />
+                    android:text="Confirm before pushing"
+                    android:textSize="14sp" />
 
                 <TextView
                     android:layout_width="match_parent"
@@ -180,7 +179,8 @@
                     android:id="@+id/switch_show_diff"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Show commit change statistics" />
+                    android:text="Show commit change statistics"
+                    android:textSize="14sp" />
 
                 <TextView
                     android:layout_width="match_parent"
@@ -196,7 +196,7 @@
             android:id="@+id/btn_save_settings"
             style="@style/Widget.Material3.Button"
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="48dp"
             android:layout_marginTop="20dp"
             android:text="Save settings"
             app:icon="@drawable/ic_mtrl_save" />

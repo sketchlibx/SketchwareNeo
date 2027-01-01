@@ -5,12 +5,9 @@ import static mod.hey.studios.build.BuildSettings.SETTING_CLASSPATH;
 import static mod.hey.studios.build.BuildSettings.SETTING_DEXER;
 import static mod.hey.studios.build.BuildSettings.SETTING_ENABLE_LOGCAT;
 import static mod.hey.studios.build.BuildSettings.SETTING_JAVA_VERSION;
-import static mod.hey.studios.build.BuildSettings.SETTING_JAVA_VERSION_10;
 import static mod.hey.studios.build.BuildSettings.SETTING_JAVA_VERSION_11;
 import static mod.hey.studios.build.BuildSettings.SETTING_JAVA_VERSION_17;
-import static mod.hey.studios.build.BuildSettings.SETTING_JAVA_VERSION_1_7;
 import static mod.hey.studios.build.BuildSettings.SETTING_JAVA_VERSION_1_8;
-import static mod.hey.studios.build.BuildSettings.SETTING_JAVA_VERSION_1_9;
 import static mod.hey.studios.build.BuildSettings.SETTING_NO_HTTP_LEGACY;
 import static mod.hey.studios.build.BuildSettings.SETTING_NO_WARNINGS;
 
@@ -20,12 +17,13 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import pro.sketchware.R;
+import androidx.transition.ChangeBounds;
+import androidx.transition.Fade;
 import androidx.transition.TransitionManager;
-import androidx.transition.AutoTransition;
+import androidx.transition.TransitionSet;
 import androidx.core.content.ContextCompat;
 import android.view.Gravity;
 import android.view.ViewGroup;
-import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 
@@ -33,8 +31,6 @@ import androidx.annotation.NonNull;
 
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
-import com.google.android.material.button.MaterialButton;
-import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 
@@ -56,13 +52,12 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
     private static final int VIEW_ANDROIR_JAR_PATH = totalViews++;
     private static final int VIEW_CLASS_PATH = totalViews++;
     private static final int VIEW_DEXER = totalViews++;
-    private static final int VIEW_JAVA_VERSION = totalViews++;
     private static final int VIEW_NO_WARNINGS = totalViews++;
     private static final int VIEW_NO_HTTP_LEGACY = totalViews++;
     private static final int VIEW_ENABLE_LOGCAT = totalViews++;
 
-    private static final long TAB_ANIMATION_DURATION = 220L;
-    private static final long TAB_EXIT_DURATION = 180L;
+    private static final long FADE_DURATION = 90L;
+    private static final long RESIZE_DURATION = 220L;
 
     private View[] views;
     private ProjectConfigLayoutBinding binding;
@@ -72,8 +67,6 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
     private String selectedDebugKeystoreId = BuildSettings.DEFAULT_DEBUG_KEYSTORE_ID;
     private String selectedReleaseKeystoreId = "";
     private boolean pendingReleaseKeystoreImport;
-    private boolean settingsTabsInitialized;
-    private int tabTransitionGeneration;
 
     public static BuildSettingsBottomSheet newInstance(String sc_id) {
         BuildSettingsBottomSheet sheet = new BuildSettingsBottomSheet();
@@ -85,19 +78,14 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
 
     public static String[] getAvailableJavaVersions() {
         return new String[]{
-                SETTING_JAVA_VERSION_1_7,
                 SETTING_JAVA_VERSION_1_8,
-                SETTING_JAVA_VERSION_1_9,
-                SETTING_JAVA_VERSION_10,
                 SETTING_JAVA_VERSION_11,
                 SETTING_JAVA_VERSION_17
         };
     }
 
     public void handleJavaVersionChange(String choice) {
-        if (choice.equals(SETTING_JAVA_VERSION_1_7)) {
-            SketchwareUtil.toast("Warning: Java 1.7 does not support modern AndroidX libraries.");
-        } else if (choice.equals(SETTING_JAVA_VERSION_11) || choice.equals(SETTING_JAVA_VERSION_17)) {
+        if (choice.equals(SETTING_JAVA_VERSION_11) || choice.equals(SETTING_JAVA_VERSION_17)) {
             for (int i = 0; i < binding.rgDexer.getChildCount(); i++) {
                 RadioButton rb = (RadioButton) binding.rgDexer.getChildAt(i);
                 if (rb.getText().toString().equals("D8")) {
@@ -137,15 +125,15 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
         if (bottomSheet == null) return;
 
         int screenHeight = getResources().getDisplayMetrics().heightPixels;
-        int minHeight = SketchwareUtil.dpToPx(280);
         int screenInset = SketchwareUtil.dpToPx(48);
-        int sheetHeight = Math.max(minHeight, Math.round(screenHeight * 0.88f));
+        int maxHeight = Math.min(Math.round(screenHeight * 0.88f), screenHeight - screenInset);
 
         ViewGroup.LayoutParams params = bottomSheet.getLayoutParams();
-        params.height = Math.min(sheetHeight, Math.max(1, screenHeight - screenInset));
+        params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         bottomSheet.setLayoutParams(params);
 
         BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bottomSheet);
+        behavior.setMaxHeight(Math.max(1, maxHeight));
         behavior.setSkipCollapsed(true);
         behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
     }
@@ -182,11 +170,7 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
                 SETTING_DEXER,
                 "D8");
 
-        setRadioGroupOptions(
-                binding.rgJavaVersion,
-                getAvailableJavaVersions(),
-                SETTING_JAVA_VERSION,
-                "1.8");
+        setJavaVersionOptions();
 
         setSwitchValue(binding.cbNoWarnings, SETTING_NO_WARNINGS, true);
         setSwitchValue(binding.cbNoHttpLegacy, SETTING_NO_HTTP_LEGACY, false);
@@ -201,6 +185,7 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
             }
 
             projectSettings.setValues(views);
+            projectSettings.setValue(SETTING_JAVA_VERSION, getCheckedJavaVersion());
             projectSettings.setValue(
                     BuildSettings.SETTING_BUILD_MODE,
                     isReleaseModeSelected()
@@ -220,99 +205,44 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
     }
 
     private void initializeSettingsTabs() {
-        MaterialButtonToggleGroup tabs = binding.buildSettingsTabs;
-        MaterialButton environmentTab = binding.tabEnvironmentMode;
-        MaterialButton compilerTab = binding.tabCompilerFlags;
-
-        environmentTab.setCheckable(true);
-        compilerTab.setCheckable(true);
-
-        tabs.check(environmentTab.getId());
-
-        tabs.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
-            if (isChecked) {
-                showSettingsTab(checkedId == compilerTab.getId());
-            }
-        });
-
         showSettingsTab(false);
+
+        binding.buildSettingsTabs.setOnCheckedChangeListener((group, checkedId) -> {
+            animateContentChange();
+            showSettingsTab(checkedId == binding.tabCompilerFlags.getId());
+            binding.preferenceScroller.scrollTo(0, 0);
+        });
     }
 
     private void showSettingsTab(boolean compilerTab) {
-        int generation = ++tabTransitionGeneration;
+        int environmentVisibility = compilerTab ? View.GONE : View.VISIBLE;
+        int compilerVisibility = compilerTab ? View.VISIBLE : View.GONE;
 
-        if (!settingsTabsInitialized) {
-            setSectionVisibilityImmediately(binding.buildEnvironmentHeading, !compilerTab);
-            setSectionVisibilityImmediately(binding.tilAndroidJar, !compilerTab);
-            setSectionVisibilityImmediately(binding.tilClasspath, !compilerTab);
-            setSectionVisibilityImmediately(binding.buildModeHeading, !compilerTab);
-            setSectionVisibilityImmediately(binding.buildModeCard, !compilerTab);
+        binding.buildEnvironmentHeading.setVisibility(environmentVisibility);
+        binding.tilAndroidJar.setVisibility(environmentVisibility);
+        binding.tilClasspath.setVisibility(environmentVisibility);
+        binding.buildModeHeading.setVisibility(environmentVisibility);
+        binding.buildModeCard.setVisibility(environmentVisibility);
 
-            setSectionVisibilityImmediately(binding.buildCompilerHeading, compilerTab);
-            setSectionVisibilityImmediately(binding.compilerEngineCard, compilerTab);
-            setSectionVisibilityImmediately(binding.buildFlagsHeading, compilerTab);
-            setSectionVisibilityImmediately(binding.buildFlagsCard, compilerTab);
-
-            settingsTabsInitialized = true;
-            return;
-        }
-
-        setSectionVisible(binding.buildEnvironmentHeading, !compilerTab, generation);
-        setSectionVisible(binding.tilAndroidJar, !compilerTab, generation);
-        setSectionVisible(binding.tilClasspath, !compilerTab, generation);
-        setSectionVisible(binding.buildModeHeading, !compilerTab, generation);
-        setSectionVisible(binding.buildModeCard, !compilerTab, generation);
-
-        setSectionVisible(binding.buildCompilerHeading, compilerTab, generation);
-        setSectionVisible(binding.compilerEngineCard, compilerTab, generation);
-        setSectionVisible(binding.buildFlagsHeading, compilerTab, generation);
-        setSectionVisible(binding.buildFlagsCard, compilerTab, generation);
+        binding.buildCompilerHeading.setVisibility(compilerVisibility);
+        binding.compilerEngineCard.setVisibility(compilerVisibility);
+        binding.buildFlagsHeading.setVisibility(compilerVisibility);
+        binding.buildFlagsCard.setVisibility(compilerVisibility);
     }
 
-    private void setSectionVisibilityImmediately(View section, boolean visible) {
-        if (section == null) return;
+    private void animateContentChange() {
+        if (getDialog() == null) return;
 
-        section.animate().cancel();
-        section.setAlpha(1f);
-        section.setTranslationY(0f);
-        section.setVisibility(visible ? View.VISIBLE : View.GONE);
-    }
+        View bottomSheet = getDialog().findViewById(com.google.android.material.R.id.design_bottom_sheet);
+        if (bottomSheet == null) return;
 
-    private void setSectionVisible(View section, boolean visible, int generation) {
-        if (section == null) return;
+        TransitionSet transition = new TransitionSet()
+                .setOrdering(TransitionSet.ORDERING_SEQUENTIAL)
+                .addTransition(new Fade(Fade.OUT).setDuration(FADE_DURATION))
+                .addTransition(new ChangeBounds().setDuration(RESIZE_DURATION))
+                .addTransition(new Fade(Fade.IN).setDuration(FADE_DURATION));
 
-        section.animate().cancel();
-
-        if (visible) {
-            if (section.getVisibility() != View.VISIBLE) {
-                section.setVisibility(View.VISIBLE);
-                section.setAlpha(0f);
-                section.setTranslationY(SketchwareUtil.dpToPx(8));
-            }
-
-            section.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .setDuration(TAB_ANIMATION_DURATION)
-                    .setInterpolator(new AccelerateDecelerateInterpolator())
-                    .start();
-        } else {
-            if (section.getVisibility() != View.VISIBLE) return;
-
-            section.animate()
-                    .alpha(0f)
-                    .translationY(-SketchwareUtil.dpToPx(4))
-                    .setDuration(TAB_EXIT_DURATION)
-                    .setInterpolator(new AccelerateDecelerateInterpolator())
-                    .withEndAction(() -> {
-                        if (generation != tabTransitionGeneration) return;
-
-                        section.setVisibility(View.GONE);
-                        section.setAlpha(1f);
-                        section.setTranslationY(0f);
-                    })
-                    .start();
-        }
+        TransitionManager.beginDelayedTransition((ViewGroup) bottomSheet.getParent(), transition);
     }
 
     private void initializeBuildModeSettings() {
@@ -364,8 +294,7 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
 
     private void updateBuildModeVisibility() {
         boolean release = isReleaseModeSelected();
-        TransitionManager.beginDelayedTransition((ViewGroup) binding.preferenceContainer,
-                new AutoTransition().setDuration(200));
+        animateContentChange();
 
         int debugVisibility = release ? View.GONE : View.VISIBLE;
         int releaseVisibility = release ? View.VISIBLE : View.GONE;
@@ -530,29 +459,6 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
 
     @Override
     public void onDestroyView() {
-        tabTransitionGeneration++;
-        settingsTabsInitialized = false;
-
-        if (binding != null) {
-            View[] animatedSections = {
-                    binding.buildEnvironmentHeading,
-                    binding.tilAndroidJar,
-                    binding.tilClasspath,
-                    binding.buildModeHeading,
-                    binding.buildModeCard,
-                    binding.buildCompilerHeading,
-                    binding.compilerEngineCard,
-                    binding.buildFlagsHeading,
-                    binding.buildFlagsCard
-            };
-
-            for (View section : animatedSections) {
-                if (section != null) {
-                    section.animate().cancel();
-                }
-            }
-        }
-
         super.onDestroyView();
         binding = null;
     }
@@ -562,7 +468,6 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
         binding.tilClasspath.getEditText().setTag(SETTING_CLASSPATH);
 
         binding.rgDexer.setTag(SETTING_DEXER);
-        binding.rgJavaVersion.setTag(SETTING_JAVA_VERSION);
 
         binding.cbNoWarnings.setTag(SETTING_NO_WARNINGS);
         binding.cbNoHttpLegacy.setTag(SETTING_NO_HTTP_LEGACY);
@@ -572,9 +477,37 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
         views[VIEW_CLASS_PATH] = binding.tilClasspath.getEditText();
         views[VIEW_DEXER] = binding.rgDexer;
         views[VIEW_ENABLE_LOGCAT] = binding.cbEnableLogcat;
-        views[VIEW_JAVA_VERSION] = binding.rgJavaVersion;
         views[VIEW_NO_HTTP_LEGACY] = binding.cbNoHttpLegacy;
         views[VIEW_NO_WARNINGS] = binding.cbNoWarnings;
+    }
+
+    private void setJavaVersionOptions() {
+        String value = projectSettings.getValue(SETTING_JAVA_VERSION, SETTING_JAVA_VERSION_1_8);
+        List<String> options = new ArrayList<>(List.of(getAvailableJavaVersions()));
+        if (!options.contains(value)) options.add(0, value);
+
+        setRadioGroupOptions(
+                binding.rgJavaVersion,
+                options.toArray(new String[0]),
+                SETTING_JAVA_VERSION,
+                SETTING_JAVA_VERSION_1_8);
+
+        for (int i = 0; i < binding.rgJavaVersion.getChildCount(); i++) {
+            RadioButton radioButton = (RadioButton) binding.rgJavaVersion.getChildAt(i);
+            String option = options.get(i);
+
+            radioButton.setTag(option);
+            radioButton.setText(option.equals(SETTING_JAVA_VERSION_1_8)
+                    ? "Java 8"
+                    : "Java " + option);
+        }
+    }
+
+    private String getCheckedJavaVersion() {
+        View checked = binding.rgJavaVersion.findViewById(
+                binding.rgJavaVersion.getCheckedRadioButtonId());
+
+        return checked == null ? SETTING_JAVA_VERSION_1_8 : (String) checked.getTag();
     }
 
     private void setRadioGroupOptions(
@@ -595,7 +528,7 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
             radioButton.setBackgroundResource(R.drawable.bg_segment);
             radioButton.setTextColor(ContextCompat.getColorStateList(radioGroup.getContext(), R.color.segment_text));
             radioButton.setGravity(Gravity.CENTER);
-            radioButton.setMinWidth(SketchwareUtil.dpToPx(64));
+            radioButton.setMinHeight(SketchwareUtil.dpToPx(44));
             radioButton.setId(View.generateViewId());
 
             radioButton.setPadding(
@@ -605,9 +538,14 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
                     SketchwareUtil.dpToPx(8));
 
             RadioGroup.LayoutParams params = new RadioGroup.LayoutParams(
+                    0,
                     RadioGroup.LayoutParams.WRAP_CONTENT,
-                    RadioGroup.LayoutParams.WRAP_CONTENT);
-            params.setMargins(0, SketchwareUtil.dpToPx(8), SketchwareUtil.dpToPx(8), 0);
+                    1f);
+            params.setMargins(
+                    SketchwareUtil.dpToPx(3),
+                    SketchwareUtil.dpToPx(8),
+                    SketchwareUtil.dpToPx(3),
+                    0);
 
             radioButton.setLayoutParams(params);
 
@@ -621,9 +559,7 @@ public class BuildSettingsBottomSheet extends BottomSheetDialogFragment {
                 if (key.equals(SETTING_JAVA_VERSION)) {
                     handleJavaVersionChange(option);
                 } else if (key.equals(SETTING_DEXER)) {
-                    String activeJava = projectSettings.getValue(
-                            SETTING_JAVA_VERSION,
-                            "1.8");
+                    String activeJava = getCheckedJavaVersion();
 
                     if (option.equals("Dx")
                             && (activeJava.equals(SETTING_JAVA_VERSION_11)

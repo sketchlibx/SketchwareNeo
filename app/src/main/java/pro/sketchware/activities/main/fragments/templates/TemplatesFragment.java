@@ -76,13 +76,7 @@ public final class TemplatesFragment extends Fragment {
                              @Nullable Bundle savedInstanceState) {
         root = inflater.inflate(R.layout.fragment_templates, container, false);
         list = (RecyclerView) root;
-        GridLayoutManager layoutManager = new GridLayoutManager(requireContext(), 2);
-        layoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
-            @Override
-            public int getSpanSize(int position) {
-                return position == 0 ? 2 : 1;
-            }
-        });
+        GridLayoutManager layoutManager = new GridLayoutManager(requireContext(), 1);
         list.setLayoutManager(layoutManager);
         list.setItemAnimator(null);
         list.setNestedScrollingEnabled(true);

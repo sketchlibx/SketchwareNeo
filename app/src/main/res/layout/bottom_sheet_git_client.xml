@@ -64,7 +64,7 @@
                             android:id="@+id/tv_hero_title"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:textAppearance="?attr/textAppearanceTitleMedium"
+                            android:textAppearance="?attr/textAppearanceTitleSmall"
                             android:textColor="?attr/colorOnSurface"
                             android:textStyle="bold"
                             tools:text="Project: 735" />

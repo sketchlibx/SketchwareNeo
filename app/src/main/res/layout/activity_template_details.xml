@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/colorSurface">
+
+    <com.google.android.material.appbar.AppBarLayout android:background="?attr/colorSurface" app:liftOnScroll="false" android:layout_width="match_parent" android:layout_height="wrap_content" android:fitsSystemWindows="true">
+        <com.google.android.material.appbar.MaterialToolbar android:id="@+id/toolbar" android:layout_width="match_parent" android:layout_height="?attr/actionBarSize" app:navigationIcon="@drawable/ic_mtrl_arrow_back" app:navigationIconTint="?attr/colorOnSurface" app:title="Template details" />
+    </com.google.android.material.appbar.AppBarLayout>
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior">
+
+        <LinearLayout android:id="@+id/content" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="16dp" android:gravity="center_vertical">
+                <com.google.android.material.imageview.ShapeableImageView android:id="@+id/app_icon" android:layout_width="96dp" android:layout_height="96dp" android:contentDescription="Template icon" android:scaleType="centerCrop" app:shapeAppearanceOverlay="@style/ShapeAppearance.TemplateIcon" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="16dp" android:orientation="vertical">
+                    <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="?attr/colorOnSurface" android:textSize="18sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/category" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:background="@drawable/bg_template_pill" android:paddingHorizontal="12dp" android:paddingVertical="3dp" android:textColor="?attr/colorOnSecondaryContainer" android:textSize="13sp" />
+                    <TextView android:id="@+id/creator" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="?attr/colorOnSurfaceVariant" android:textSize="14sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <com.google.android.material.card.MaterialCardView style="@style/TemplateSection">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingVertical="16dp">
+                    <TextView android:id="@+id/stat_version" style="@style/TemplateStat" />
+                    <TextView android:id="@+id/stat_screens" style="@style/TemplateStat" />
+                    <TextView android:id="@+id/stat_downloads" style="@style/TemplateStat" />
+                    <TextView android:id="@+id/stat_updated" style="@style/TemplateStat" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+                <com.google.android.material.button.MaterialButton android:id="@+id/use_button" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="Download" app:icon="@drawable/ic_mtrl_download" app:iconGravity="textStart" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/delete_button" style="?attr/materialButtonOutlinedStyle" android:layout_width="wrap_content" android:layout_height="56dp" android:layout_marginStart="8dp" android:text="Delete" android:visibility="gone" app:icon="@drawable/ic_mtrl_delete" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/progress_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:visibility="gone">
+                <ProgressBar android:id="@+id/download_progress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="0dp" android:layout_height="6dp" android:layout_weight="1" android:indeterminate="true" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/cancel_button" style="?attr/materialButtonOutlinedStyle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="Cancel" />
+            </LinearLayout>
+
+            <TextView android:id="@+id/status" style="@style/TemplateSectionBody" android:layout_marginTop="6dp" android:layout_marginBottom="16dp" android:gravity="center" android:textSize="13sp" />
+
+            <com.google.android.material.card.MaterialCardView android:id="@+id/about_card" style="@style/TemplateSection">
+                <LinearLayout style="@style/TemplateSectionColumn">
+                    <TextView style="@style/TemplateSectionTitle" android:text="About" />
+                    <TextView android:id="@+id/about_text" style="@style/TemplateSectionBody" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+            <com.google.android.material.card.MaterialCardView android:id="@+id/features_card" style="@style/TemplateSection">
+                <LinearLayout style="@style/TemplateSectionColumn">
+                    <TextView style="@style/TemplateSectionTitle" android:text="What\'s included" />
+                    <TextView android:id="@+id/features_text" style="@style/TemplateSectionBody" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+            <com.google.android.material.card.MaterialCardView android:id="@+id/package_card" style="@style/TemplateSection">
+                <LinearLayout style="@style/TemplateSectionColumn">
+                    <TextView style="@style/TemplateSectionTitle" android:text="Package information" />
+                    <TextView android:id="@+id/package_text" style="@style/TemplateSectionBody" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+            <com.google.android.material.card.MaterialCardView android:id="@+id/screens_card" style="@style/TemplateSection">
+                <LinearLayout style="@style/TemplateSectionColumn">
+                    <TextView style="@style/TemplateSectionTitle" android:text="Included screens" />
+                    <TextView android:id="@+id/screens_text" style="@style/TemplateSectionBody" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+            <com.google.android.material.card.MaterialCardView android:id="@+id/gallery_card" style="@style/TemplateSection">
+                <LinearLayout style="@style/TemplateSectionColumn">
+                    <TextView style="@style/TemplateSectionTitle" android:text="Preview gallery" />
+                    <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none">
+                        <LinearLayout android:id="@+id/gallery" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </HorizontalScrollView>
+                    <TextView android:id="@+id/gallery_empty" style="@style/TemplateSectionBody" android:text="No screenshots available." />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+            <com.google.android.material.card.MaterialCardView android:id="@+id/release_card" style="@style/TemplateSection">
+                <LinearLayout style="@style/TemplateSectionColumn">
+                    <TextView style="@style/TemplateSectionTitle" android:text="Release &amp; resources" />
+                    <TextView android:id="@+id/release_text" style="@style/TemplateSectionBody" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/changelog_button" style="?attr/materialButtonOutlinedStyle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Changelog" app:icon="@drawable/ic_mtrl_open_in_new" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/documentation_button" style="?attr/materialButtonOutlinedStyle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Documentation" app:icon="@drawable/ic_mtrl_open_in_new" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/source_button" style="?attr/materialButtonOutlinedStyle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Source / project page" app:icon="@drawable/ic_mtrl_open_in_new" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+            <LinearLayout android:id="@+id/related_container" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

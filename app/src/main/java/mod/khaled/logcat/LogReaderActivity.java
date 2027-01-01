@@ -1,5 +1,8 @@
 package mod.khaled.logcat;
 
+import androidx.transition.Fade;
+import androidx.transition.TransitionManager;
+import com.google.android.material.shape.RelativeCornerSize;
 import static pro.sketchware.utility.FileUtil.createNewFileIfNotPresent;
 
 import android.content.BroadcastReceiver;
@@ -207,6 +210,10 @@ public class LogReaderActivity extends BaseAppCompatActivity {
             chip.setCheckable(true);
             chip.setClickable(true);
             chip.setCheckedIconVisible(false);
+            chip.setTextSize(12f);
+            chip.setChipStrokeWidth(0f);
+            chip.setEnsureMinTouchTargetSize(false);
+            chip.setShapeAppearanceModel(chip.getShapeAppearanceModel().withCornerSize(new RelativeCornerSize(0.5f)));
             group.addView(chip);
             if ("ALL".equals(level[0])) group.check(chip.getId());
         }
@@ -217,6 +224,7 @@ public class LogReaderActivity extends BaseAppCompatActivity {
             if (selected != null && selected.getTag() != null) {
                 selectedLevel = String.valueOf(selected.getTag());
                 updateLevelChipStyles();
+                TransitionManager.beginDelayedTransition((ViewGroup) binding.contentLayout, new Fade().setDuration(160L));
                 applyFilters();
             }
         });

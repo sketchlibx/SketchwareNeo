@@ -1,5 +1,7 @@
 package neo.sketchware.buildtools;
 
+import androidx.transition.AutoTransition;
+import androidx.transition.TransitionManager;
 import android.content.Intent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -107,6 +109,12 @@ public class RemoteDebugActivity extends BaseAppCompatActivity {
         nsdManager = (NsdManager) getSystemService(Context.NSD_SERVICE);
         binding.toolbar.setNavigationOnClickListener(v -> finish());
         binding.searchAgain.setOnClickListener(v -> restartDiscovery());
+        binding.advancedHeader.setOnClickListener(v -> {
+            boolean expand = binding.advancedContent.getVisibility() != View.VISIBLE;
+            TransitionManager.beginDelayedTransition(binding.content, new AutoTransition().setDuration(220L));
+            binding.advancedContent.setVisibility(expand ? View.VISIBLE : View.GONE);
+            binding.advancedChevron.animate().rotation(expand ? 180f : 0f).setDuration(220L).start();
+        });
         binding.connectButton.setOnClickListener(v -> connectManual());
         binding.pairButton.setOnClickListener(v -> showPairDialog(
                 text(binding.hostAddress), -1, ""));
@@ -266,6 +274,7 @@ public class RemoteDebugActivity extends BaseAppCompatActivity {
 
     private void renderEndpoints() {
         if (binding == null) return;
+        TransitionManager.beginDelayedTransition(binding.content, new AutoTransition().setDuration(200L));
         binding.nearbyDevices.removeAllViews();
         binding.nearbyEmpty.setVisibility(endpoints.isEmpty() ? View.VISIBLE : View.GONE);
         for (Endpoint endpoint : new ArrayList<>(endpoints.values())) {

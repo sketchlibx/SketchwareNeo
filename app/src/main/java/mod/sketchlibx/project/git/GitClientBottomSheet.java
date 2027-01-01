@@ -1,5 +1,10 @@
 package mod.sketchlibx.project.git;
 
+import org.eclipse.jgit.api.RmCommand;
+import org.eclipse.jgit.treewalk.TreeWalk;
+import org.eclipse.jgit.treewalk.WorkingTreeIterator;
+import java.nio.file.StandardCopyOption;
+import pro.sketchware.utility.FilePathUtil;
 import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -466,7 +471,45 @@ public class GitClientBottomSheet extends BottomSheetDialogFragment {
         } catch (IOException ignored) {}
     }
 
+    private void stageAll() throws Exception {
+        git.add().addFilepattern(".").call();
+        git.add().setUpdate(true).addFilepattern(".").call();
+    }
+
+    private void applyGitIgnore() throws Exception {
+        List<String> ignored = new ArrayList<>();
+        try (TreeWalk walk = new TreeWalk(git.getRepository())) {
+            walk.addTree(new DirCacheIterator(git.getRepository().readDirCache()));
+            walk.addTree(new FileTreeIterator(git.getRepository()));
+            walk.setRecursive(false);
+            Set<String> ignoredFolders = new HashSet<>();
+            while (walk.next()) {
+                String path = walk.getPathString();
+                WorkingTreeIterator working = walk.getTree(1, WorkingTreeIterator.class);
+                boolean insideIgnored = false;
+                for (String folder : ignoredFolders) {
+                    if (path.startsWith(folder)) {
+                        insideIgnored = true;
+                        break;
+                    }
+                }
+                boolean isIgnored = insideIgnored || (working != null && working.isEntryIgnored());
+                if (walk.isSubtree()) {
+                    if (isIgnored) ignoredFolders.add(path + "/");
+                    walk.enterSubtree();
+                } else if (isIgnored && walk.getTree(0, DirCacheIterator.class) != null) {
+                    ignored.add(path);
+                }
+            }
+        }
+        if (ignored.isEmpty()) return;
+        RmCommand remove = git.rm().setCached(true);
+        for (String path : ignored) remove.addFilepattern(path);
+        remove.call();
+    }
+
     private RawStatusData computeRawStatus() throws Exception {
+        applyGitIgnore();
         Status status = git.status().call();
         Repository repo = git.getRepository();
 
@@ -731,18 +774,10 @@ public class GitClientBottomSheet extends BottomSheetDialogFragment {
 
                 if (willCommit) {
                     showProgressDialog("Staging changes...");
-                    List<ChangesAdapter.GitFile> selected = changesAdapter.getSelectedFiles();
-                    if (!selected.isEmpty()) {
-                        for (ChangesAdapter.GitFile f : selected) {
-                            if ("Deleted".equals(f.statusLabel)) {
-                                git.rm().addFilepattern(f.path).call();
-                            } else {
-                                git.add().addFilepattern(f.path).call();
-                            }
-                        }
-                    } else {
-                        git.add().addFilepattern(".").call();
-                        git.add().setUpdate(true).addFilepattern(".").call();
+                    applyGitIgnore();
+                    Status staged = git.status().call();
+                    if (staged.getAdded().isEmpty() && staged.getChanged().isEmpty() && staged.getRemoved().isEmpty()) {
+                        stageAll();
                     }
 
                     showProgressDialog("Committing...");
@@ -778,7 +813,6 @@ public class GitClientBottomSheet extends BottomSheetDialogFragment {
                     if (changesTabView != null) {
                         EditText et = changesTabView.findViewById(R.id.et_commit_message);
                         if (et != null) et.setText("");
-                        changesAdapter.selectAll(false);
                     }
                     refreshAll();
                 });
@@ -817,7 +851,17 @@ public class GitClientBottomSheet extends BottomSheetDialogFragment {
 
     private void doPull() {
         runGitTask("Pulling...", true,
-                () -> git.pull().setCredentialsProvider(getCredentials()).call(),
+                () -> {
+                    Repository repo = git.getRepository();
+                    ObjectId oldTree = repo.resolve("HEAD^{tree}");
+                    PullResult result = git.pull()
+                            .setRemote("origin")
+                            .setRemoteBranchName(repo.getBranch())
+                            .setCredentialsProvider(getCredentials())
+                            .call();
+                    if (result.isSuccessful()) syncPulledFiles(oldTree, repo.resolve("HEAD^{tree}"));
+                    return result;
+                },
                 new GitTaskCallback<PullResult>() {
                     @Override public void onSuccess(PullResult result) {
                         MergeResult mr = result.getMergeResult();
@@ -840,6 +884,41 @@ public class GitClientBottomSheet extends BottomSheetDialogFragment {
             @Override public void onSuccess(Void r) { SketchwareUtil.toast("Push successful"); refreshGitStatus(); refreshBranches(); }
             @Override public void onError(String message) { SketchwareUtil.toastError(message); }
         });
+    }
+
+    private void syncPulledFiles(ObjectId oldTree, ObjectId newTree) throws Exception {
+        if (oldTree == null || newTree == null || oldTree.equals(newTree)) return;
+        FilePathUtil paths = new FilePathUtil();
+        try (ObjectReader reader = git.getRepository().newObjectReader();
+             DiffFormatter formatter = new DiffFormatter(DisabledOutputStream.INSTANCE)) {
+            formatter.setRepository(git.getRepository());
+            CanonicalTreeParser before = new CanonicalTreeParser();
+            before.reset(reader, oldTree);
+            CanonicalTreeParser after = new CanonicalTreeParser();
+            after.reset(reader, newTree);
+            for (DiffEntry entry : formatter.scan(before, after)) {
+                if (entry.getChangeType() == DiffEntry.ChangeType.DELETE) continue;
+                String path = entry.getNewPath();
+                if (path.startsWith("app/src/main/assets/")) {
+                    copyToProject(path, new File(paths.getPathAssets(sc_id), path.substring(20)), true);
+                } else if (path.startsWith("app/src/main/res/")) {
+                    copyToProject(path, new File(paths.getPathResource(sc_id), path.substring(17)), false);
+                } else if (path.startsWith("app/src/main/java/")) {
+                    copyToProject(path, new File(paths.getPathJava(sc_id), new File(path).getName()), false);
+                }
+            }
+        }
+    }
+
+    private void copyToProject(String path, File target, boolean allowNew) throws IOException {
+        File source = new File(repoDir, path);
+        if (!source.isFile() || (!allowNew && !target.isFile())) return;
+        if (!target.getCanonicalPath().contains("/.sketchware/data/" + sc_id + "/files/")) return;
+        File parent = target.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new IOException("Could not create " + parent);
+        }
+        Files.copy(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
     }
 
     private void setupChangesTab(View view) {
@@ -874,7 +953,6 @@ public class GitClientBottomSheet extends BottomSheetDialogFragment {
             @Override public void onStageToggle(ChangesAdapter.GitFile file) { toggleStage(file); }
             @Override public void onDiscard(ChangesAdapter.GitFile file) { discardFile(file); }
             @Override public void onViewDiff(ChangesAdapter.GitFile file) { showDiffDialog(file); }
-            @Override public void onSelectionChanged(Set<String> selectedPaths) { }
         });
         rvChanges.setAdapter(changesAdapter);
         if (!lastChangeList.isEmpty()) changesAdapter.updateData(lastChangeList);
@@ -889,16 +967,8 @@ public class GitClientBottomSheet extends BottomSheetDialogFragment {
         if (commitBranchArrow != null) commitBranchArrow.setOnClickListener(v -> showBranchPicker());
 
         view.findViewById(R.id.btn_stage_all).setOnClickListener(v -> runGitTask("Staging changes...", true, () -> {
-            List<ChangesAdapter.GitFile> selected = changesAdapter.getSelectedFiles();
-            if (!selected.isEmpty()) {
-                for (ChangesAdapter.GitFile f : selected) {
-                    if ("Deleted".equals(f.statusLabel)) git.rm().addFilepattern(f.path).call();
-                    else git.add().addFilepattern(f.path).call();
-                }
-            } else {
-                git.add().addFilepattern(".").call();
-                git.add().setUpdate(true).addFilepattern(".").call();
-            }
+            applyGitIgnore();
+            stageAll();
             return null;
         }, new GitTaskCallback<Void>() {
             @Override public void onSuccess(Void r) { refreshGitStatus(); }
@@ -909,7 +979,7 @@ public class GitClientBottomSheet extends BottomSheetDialogFragment {
             git.reset().call();
             return null;
         }, new GitTaskCallback<Void>() {
-            @Override public void onSuccess(Void r) { refreshGitStatus(); changesAdapter.selectAll(false); }
+            @Override public void onSuccess(Void r) { refreshGitStatus(); }
             @Override public void onError(String message) { SketchwareUtil.toastError(message); }
         }));
         

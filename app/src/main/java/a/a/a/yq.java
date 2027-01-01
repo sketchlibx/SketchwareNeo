@@ -521,13 +521,18 @@ public class yq {
                                 "import android.util.Log;\nimport " + packageName + ".SketchLogger;");
                     }
                     if (!applicationSource.contains("SketchLogger.startLogging(this);")) {
-                        applicationSource = applicationSource.replace("applicationContext = getApplicationContext();",
-                                "applicationContext = getApplicationContext();\n        SketchLogger.startLogging(this);");
+                        String anchor = applicationSource.contains("applicationContext = getApplicationContext();")
+                                ? "applicationContext = getApplicationContext();" : "super.onCreate();";
+                        applicationSource = applicationSource.replace(anchor,
+                                anchor + "\n        SketchLogger.startLogging(this);");
                     }
                     if (!applicationSource.contains("SketchLogger.broadcastLog(stackTrace);")) {
                         applicationSource = applicationSource.replace("String stackTrace = Log.getStackTraceString(throwable);",
                                 "String stackTrace = Log.getStackTraceString(throwable);\n            SketchLogger.broadcastLog(stackTrace);");
                     }
+                } else {
+                    applicationSource = applicationSource.replaceAll("(?m)^\\s*import [^;]*SketchLogger;\\s*\\r?\\n", "")
+                            .replaceAll("(?m)^\\s*SketchLogger\\.[^;]*;\\s*\\r?\\n", "");
                 }
             } else {
                 applicationSource = applicationSource.replaceAll("(?m)^\\s*import [^;]*DebugActivity;\\s*\\r?\\n", "")

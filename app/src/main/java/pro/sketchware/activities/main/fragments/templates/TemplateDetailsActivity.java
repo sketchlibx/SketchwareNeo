@@ -1,7 +1,8 @@
 package pro.sketchware.activities.main.fragments.templates;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
-import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -14,18 +15,19 @@ import android.text.TextPaint;
 import android.text.method.LinkMovementMethod;
 import android.text.style.ClickableSpan;
 import android.view.Gravity;
+import android.view.Menu;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.graphics.drawable.DrawableCompat;
+import androidx.transition.AutoTransition;
+import androidx.transition.TransitionManager;
 
 import com.besome.sketch.editor.manage.view.ScreenPackageManager;
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
@@ -35,7 +37,6 @@ import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
-import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.MaterialColors;
@@ -55,6 +56,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import neo.sketchware.marketplace.MarketplaceDateFormatter;
 import neo.sketchware.templates.DownloadedTemplates;
 import pro.sketchware.R;
+import pro.sketchware.databinding.ActivityTemplateDetailsBinding;
 import pro.sketchware.activities.main.fragments.projects_store.ImageViewerActivity;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.ThemeUtils;
@@ -62,6 +64,7 @@ import pro.sketchware.utility.ThemeUtils;
 public final class TemplateDetailsActivity extends BaseAppCompatActivity {
     public static final String EXTRA_TEMPLATE_JSON = "template_json";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private ActivityTemplateDetailsBinding binding;
     private TemplateCatalogItem item;
     private MaterialButton useButton;
     private MaterialButton deleteButton;
@@ -91,122 +94,26 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
     }
 
     private void buildUi() {
-        ArrayList<Runnable> deferredImageLoads = new ArrayList<>();
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(0, 0, 0, dp(24));
-        MaterialToolbar toolbar = new MaterialToolbar(this);
-        toolbar.setTitle("Template details");
-        toolbar.setNavigationIcon(R.drawable.ic_mtrl_arrow_back);
-        Drawable navigationIcon = toolbar.getNavigationIcon();
-        if (navigationIcon != null) {
-            DrawableCompat.setTint(DrawableCompat.wrap(navigationIcon.mutate()),
-                    ThemeUtils.getColor(this, R.attr.colorOnSurface));
-        }
-        toolbar.setNavigationOnClickListener(v -> finish());
-        root.addView(toolbar, new LinearLayout.LayoutParams(-1, dp(56)));
+        binding = ActivityTemplateDetailsBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
 
-        MaterialCardView detailsCard = new MaterialCardView(this);
-        detailsCard.setRadius(dp(24));
-        detailsCard.setCardElevation(0f);
-        detailsCard.setStrokeWidth(0);
-        detailsCard.setCardBackgroundColor(MaterialColors.getColor(
-                toolbar, R.attr.colorSurfaceContainerLow));
-        LinearLayout.LayoutParams detailsParams = new LinearLayout.LayoutParams(-1, -2);
-        detailsParams.setMargins(dp(16), dp(12), dp(16), dp(12));
-        root.addView(detailsCard, detailsParams);
-        LinearLayout titleArea = new LinearLayout(this);
-        titleArea.setOrientation(LinearLayout.HORIZONTAL);
-        titleArea.setGravity(Gravity.CENTER_VERTICAL);
-        titleArea.setPadding(dp(20), dp(18), dp(20), dp(18));
-        detailsCard.addView(titleArea);
-        MaterialCardView iconCard = new MaterialCardView(this);
-        iconCard.setRadius(dp(18));
-        iconCard.setCardElevation(0f);
-        iconCard.setStrokeWidth(dp(1));
-        iconCard.setStrokeColor(MaterialColors.getColor(iconCard, R.attr.colorOutlineVariant));
-        iconCard.setCardBackgroundColor(MaterialColors.getColor(iconCard, R.attr.colorSurfaceContainerHigh));
-        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(64), dp(64));
-        iconParams.setMarginEnd(dp(16));
-        titleArea.addView(iconCard, iconParams);
-        ImageView appIcon = new ImageView(this);
-        appIcon.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        appIcon.setContentDescription("Template icon");
-        appIcon.setImageResource(R.drawable.ic_mtrl_dashboard);
-        iconCard.addView(appIcon, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout titleColumn = new LinearLayout(this);
-        titleColumn.setOrientation(LinearLayout.VERTICAL);
-        titleColumn.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-        titleArea.addView(titleColumn);
-        TextView title = text(item.title, 22, R.attr.colorOnSurface, true);
-        titleColumn.addView(title);
-        String subtitle = item.category;
-        if (!item.developer.isBlank()) subtitle += "  ·  by " + item.developer;
-        TextView developer = text(subtitle, 14, R.attr.colorOnSurfaceVariant, false);
-        developer.setPadding(0, dp(4), 0, 0);
-        titleColumn.addView(developer);
-        String iconUrl = item.iconUrl.isBlank() ? item.previewImageUrl : item.iconUrl;
-        if (!iconUrl.isBlank()) {
-            Glide.with(this).load(iconUrl).centerCrop()
-                    .placeholder(R.drawable.ic_mtrl_dashboard).error(R.drawable.ic_mtrl_dashboard).into(appIcon);
-        }
+        useButton = binding.useButton;
+        deleteButton = binding.deleteButton;
+        status = binding.status;
+        downloadProgress = binding.downloadProgress;
+        cancelDownloadButton = binding.cancelButton;
+        downloadProgressRow = binding.progressRow;
+        screensInfo = binding.screensText;
+        relatedContainer = binding.relatedContainer;
 
-        StringBuilder metadata = new StringBuilder();
-        if (!item.version.isBlank()) metadata.append("Version ").append(item.version);
-        if (item.screenCount >= 0) { if (metadata.length() > 0) metadata.append("  ·  "); metadata.append(item.screenCount).append(item.screenCount == 1 ? " screen" : " screens"); }
-        if (item.downloads >= 0) { if (metadata.length() > 0) metadata.append("  ·  "); metadata.append(formatCount(item.downloads)).append(" downloads"); }
-        String updatedAt = MarketplaceDateFormatter.format(item.updatedAt);
-        if (!updatedAt.isBlank()) { if (metadata.length() > 0) metadata.append("  ·  "); metadata.append("Updated ").append(updatedAt); }
-        if (metadata.length() > 0) titleColumn.addView(text(metadata.toString(), 12, R.attr.colorOnSurfaceVariant, false));
+        setupToolbar();
+        bindOverview();
+        bindSections();
+        bindGallery();
+        bindResources();
 
-        LinearLayout actionRow = new LinearLayout(this);
-        actionRow.setOrientation(LinearLayout.HORIZONTAL);
-        actionRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams actionRowParams = new LinearLayout.LayoutParams(-1, -2);
-        actionRowParams.setMargins(dp(16), 0, dp(16), dp(8));
-        root.addView(actionRow, actionRowParams);
-
-        useButton = new MaterialButton(this);
-        useButton.setText("Download");
-        useButton.setIconResource(R.drawable.ic_mtrl_download);
         useButton.setOnClickListener(v -> downloadTemplate(downloadedPackage != null));
-        actionRow.addView(useButton, new LinearLayout.LayoutParams(0, dp(48), 1f));
-
-        deleteButton = new MaterialButton(this);
-        deleteButton.setText("Delete");
-        deleteButton.setIconResource(R.drawable.ic_mtrl_delete);
-        deleteButton.setVisibility(View.GONE);
-        LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(-2, dp(48));
-        deleteParams.setMarginStart(dp(8));
-        actionRow.addView(deleteButton, deleteParams);
         deleteButton.setOnClickListener(v -> confirmDeleteDownloadedTemplate());
-
-        downloadProgressRow = new LinearLayout(this);
-        downloadProgressRow.setOrientation(LinearLayout.HORIZONTAL);
-        downloadProgressRow.setGravity(Gravity.CENTER_VERTICAL);
-        downloadProgressRow.setPadding(dp(16), 0, dp(16), dp(8));
-        downloadProgressRow.setVisibility(View.GONE);
-        root.addView(downloadProgressRow, new LinearLayout.LayoutParams(-1, -2));
-        downloadProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        downloadProgress.setIndeterminate(true);
-        downloadProgressRow.addView(downloadProgress, new LinearLayout.LayoutParams(0, dp(5), 1f));
-        cancelDownloadButton = new MaterialButton(this);
-        cancelDownloadButton.setText("");
-        cancelDownloadButton.setIconResource(R.drawable.ic_mtrl_cancel);
-        cancelDownloadButton.setIconTint(ColorStateList.valueOf(
-                ThemeUtils.getColor(this, R.attr.colorOnSurface)));
-        cancelDownloadButton.setBackgroundTintList(ColorStateList.valueOf(
-                MaterialColors.getColor(root, R.attr.colorSurfaceContainerHigh)));
-        cancelDownloadButton.setCornerRadius(dp(24));
-        cancelDownloadButton.setInsetTop(0);
-        cancelDownloadButton.setInsetBottom(0);
-        cancelDownloadButton.setContentDescription("Cancel template download");
-        cancelDownloadButton.setPadding(0, 0, 0, 0);
-        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(dp(44), dp(44));
-        cancelParams.setMarginStart(dp(8));
-        downloadProgressRow.addView(cancelDownloadButton, cancelParams);
         cancelDownloadButton.setOnClickListener(v -> {
             if (downloadCancelled != null) {
                 downloadCancelled.set(true);
@@ -215,80 +122,161 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
             }
         });
 
-        status = text("Download this template to keep it available offline.", 13, R.attr.colorOnSurfaceVariant, false);
-        status.setPadding(dp(20), dp(4), dp(20), dp(12));
-        root.addView(status);
-
-        if (!item.description.isBlank()) addExpandableSection(root, "About this template", item.description);
-        if (!item.features.isEmpty()) addSection(root, "What's included", "•  " + String.join("\n•  ", item.features));
-        if (!item.tags.isEmpty()) addSection(root, "Tags", String.join("  ·  ", item.tags));
-        StringBuilder packageInfo = new StringBuilder("File type  ·  .swnscreen\nPackage format  ·  SketchwareNeoScreenPackage\nSchema  ·  1 or 2 (validated on download)");
-        if (!item.version.isBlank()) packageInfo.append("\nRelease  ·  ").append(item.version);
-        if (!item.minHostVersion.isBlank()) packageInfo.append("\nMinimum host version  ·  ").append(item.minHostVersion);
-        addSection(root, "Package information", packageInfo.toString());
-        String screenLabel = item.screenCount >= 0
-                ? item.screenCount + (item.screenCount == 1 ? " screen included" : " screens included")
-                : "Screen information will be shown after package verification.";
-        screensInfo = addSection(root, "Included screens", screenLabel);
-
-        List<String> screenshotUrls = getScreenshotUrls();
-        if (!screenshotUrls.isEmpty()) {
-            addHeading(root, "Preview gallery");
-            HorizontalScrollView galleryScroll = new HorizontalScrollView(this);
-            galleryScroll.setHorizontalScrollBarEnabled(false);
-            LinearLayout gallery = new LinearLayout(this);
-            gallery.setOrientation(LinearLayout.HORIZONTAL);
-            gallery.setPadding(dp(12), dp(4), dp(12), dp(4));
-            galleryScroll.addView(gallery);
-            for (int i = 0; i < screenshotUrls.size(); i++) {
-                final int imageIndex = i;
-                String url = screenshotUrls.get(i);
-                FrameLayout screenshotFrame = new FrameLayout(this);
-                screenshotFrame.setBackgroundColor(MaterialColors.getColor(
-                        screenshotFrame, R.attr.colorSurfaceContainerHigh));
-                ImageView image = new ImageView(this);
-                image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                image.setAdjustViewBounds(false);
-                image.setContentDescription("Template screenshot " + (i + 1) + ". Double tap to open full screen.");
-                screenshotFrame.addView(image, new FrameLayout.LayoutParams(-1, -1));
-                ProgressBar progress = new ProgressBar(this);
-                FrameLayout.LayoutParams progressParams = new FrameLayout.LayoutParams(
-                        dp(32), dp(32), Gravity.CENTER);
-                screenshotFrame.addView(progress, progressParams);
-                TextView failed = text("Preview unavailable", 12,
-                        R.attr.colorOnSurfaceVariant, false);
-                failed.setGravity(Gravity.CENTER);
-                failed.setVisibility(View.GONE);
-                failed.setPadding(dp(12), dp(8), dp(12), dp(8));
-                screenshotFrame.addView(failed, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(144), dp(256));
-                params.setMargins(dp(4), 0, dp(8), 0);
-                gallery.addView(screenshotFrame, params);
-                deferredImageLoads.add(() -> loadImage(url, image, progress, failed));
-                image.setOnClickListener(v -> openScreenshotViewer(imageIndex));
-            }
-            root.addView(galleryScroll);
-        } else {
-            addSection(root, "Screenshots", "No screenshots available.");
-        }
-
-        if (!item.changelogUrl.isBlank() || !item.documentationUrl.isBlank() || !item.sourceCodeUrl.isBlank()) {
-            addHeading(root, "Release and resources");
-            if (!item.changelogUrl.isBlank()) addLink(root, "Changelog", item.changelogUrl);
-            if (!item.documentationUrl.isBlank()) addLink(root, "Documentation", item.documentationUrl);
-            if (!item.sourceCodeUrl.isBlank()) addLink(root, "Source / project page", item.sourceCodeUrl);
-        }
-        relatedContainer = new LinearLayout(this);
-        relatedContainer.setOrientation(LinearLayout.VERTICAL);
-        root.addView(relatedContainer);
-        scroll.addView(root);
-        setContentView(scroll);
-        scroll.post(() -> {
-            if (isFinishing() || isDestroyed()) return;
-            for (Runnable imageLoad : deferredImageLoads) imageLoad.run();
-        });
         refreshDownloadState();
         loadRelatedTemplates();
+        animateEntrance();
+    }
+
+    private void setupToolbar() {
+        binding.toolbar.setNavigationOnClickListener(v -> finish());
+        binding.toolbar.getMenu().add(Menu.NONE, 1, Menu.NONE, "Share");
+        binding.toolbar.getMenu().add(Menu.NONE, 2, Menu.NONE, "Copy template ID");
+        binding.toolbar.setOnMenuItemClickListener(menuItem -> {
+            if (menuItem.getItemId() == 1) {
+                Intent share = new Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, item.title + "\n" + item.downloadUrl);
+                startActivity(Intent.createChooser(share, "Share template"));
+            } else {
+                ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                clipboard.setPrimaryClip(ClipData.newPlainText("Template ID", item.id));
+                SketchwareUtil.toast("Template ID copied");
+            }
+            return true;
+        });
+    }
+
+    private void bindOverview() {
+        binding.title.setText(item.title);
+        binding.category.setText(item.category);
+        binding.creator.setText(item.developer.isBlank() ? "Independent developer" : "By " + item.developer);
+
+        String iconUrl = item.iconUrl.isBlank() ? item.previewImageUrl : item.iconUrl;
+        binding.appIcon.setImageResource(R.drawable.ic_template_placeholder);
+        if (!iconUrl.isBlank()) {
+            Glide.with(this).load(iconUrl).centerCrop()
+                    .placeholder(R.drawable.ic_template_placeholder)
+                    .error(R.drawable.ic_template_placeholder)
+                    .into(binding.appIcon);
+        }
+
+        bindStat(binding.statVersion, item.version, "Version");
+        bindStat(binding.statScreens, item.screenCount >= 0 ? String.valueOf(item.screenCount) : "", "Screens");
+        bindStat(binding.statDownloads, item.downloads >= 0 ? formatCount(item.downloads) : "", "Downloads");
+        bindStat(binding.statUpdated, MarketplaceDateFormatter.format(item.updatedAt), "Updated");
+    }
+
+    private void bindStat(TextView view, String value, String label) {
+        view.setText((value.isBlank() ? "—" : value) + "\n" + label);
+    }
+
+    private void bindSections() {
+        binding.aboutCard.setVisibility(item.description.isBlank() ? View.GONE : View.VISIBLE);
+        binding.aboutText.setHighlightColor(Color.TRANSPARENT);
+        binding.aboutText.setMovementMethod(LinkMovementMethod.getInstance());
+        binding.aboutText.post(() -> {
+            if (binding != null) applyDescriptionState(binding.aboutText, item.description, false);
+        });
+
+        StringBuilder included = new StringBuilder();
+        if (!item.features.isEmpty()) included.append("•  ").append(String.join("\n•  ", item.features));
+        if (!item.tags.isEmpty()) {
+            if (included.length() > 0) included.append("\n\n");
+            included.append(String.join("  ·  ", item.tags));
+        }
+        binding.featuresCard.setVisibility(included.length() == 0 ? View.GONE : View.VISIBLE);
+        binding.featuresText.setText(included);
+
+        StringBuilder packageInfo = new StringBuilder("File type  ·  .swnscreen\nPackage format  ·  SketchwareNeoScreenPackage\nSchema  ·  1 or 2 (validated on download)");
+        if (!item.version.isBlank()) packageInfo.append("\nRelease  ·  ").append(item.version);
+        binding.packageText.setText(packageInfo);
+
+        screensInfo.setText(item.screenCount >= 0
+                ? item.screenCount + (item.screenCount == 1 ? " screen included" : " screens included")
+                : "Screen information will be shown after package verification.");
+    }
+
+    private void bindGallery() {
+        List<String> screenshotUrls = getScreenshotUrls();
+        binding.galleryEmpty.setVisibility(screenshotUrls.isEmpty() ? View.VISIBLE : View.GONE);
+
+        for (int i = 0; i < screenshotUrls.size(); i++) {
+            final int imageIndex = i;
+            String url = screenshotUrls.get(i);
+
+            MaterialCardView frame = new MaterialCardView(this);
+            frame.setRadius(dp(16));
+            frame.setCardElevation(0f);
+            frame.setStrokeWidth(0);
+
+            ImageView image = new ImageView(this);
+            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            image.setContentDescription("Template screenshot " + (i + 1) + ". Double tap to open full screen.");
+            frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
+
+            ProgressBar progress = new ProgressBar(this);
+            frame.addView(progress, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
+
+            TextView failed = text("Preview unavailable", 12, R.attr.colorOnSurfaceVariant, false);
+            failed.setGravity(Gravity.CENTER);
+            failed.setVisibility(View.GONE);
+            frame.addView(failed, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(144), dp(256));
+            params.setMarginEnd(dp(10));
+            binding.gallery.addView(frame, params);
+
+            frame.setOnClickListener(v -> openScreenshotViewer(imageIndex));
+            binding.gallery.post(() -> {
+                if (!isFinishing() && !isDestroyed()) loadImage(url, image, progress, failed);
+            });
+        }
+    }
+
+    private void bindResources() {
+        StringBuilder release = new StringBuilder();
+        release.append("Release  ·  ").append(item.version.isBlank() ? "Not specified" : item.version);
+        String updatedAt = MarketplaceDateFormatter.format(item.updatedAt);
+        if (!updatedAt.isBlank()) release.append("\nUpdated  ·  ").append(updatedAt);
+        if (!item.minHostVersion.isBlank()) release.append("\nMinimum host version  ·  ").append(item.minHostVersion);
+        binding.releaseText.setText(release);
+
+        bindLink(binding.changelogButton, item.changelogUrl);
+        bindLink(binding.documentationButton, item.documentationUrl);
+        bindLink(binding.sourceButton, item.sourceCodeUrl);
+    }
+
+    private void bindLink(MaterialButton button, String address) {
+        button.setVisibility(address.isBlank() ? View.GONE : View.VISIBLE);
+        button.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(address)));
+            } catch (Exception error) {
+                new MaterialAlertDialogBuilder(this).setMessage("No app could open this link.")
+                        .setPositiveButton("OK", null).show();
+            }
+        });
+    }
+
+    private void animateEntrance() {
+        for (int i = 0; i < binding.content.getChildCount(); i++) {
+            View child = binding.content.getChildAt(i);
+            child.setAlpha(0f);
+            child.setTranslationY(dp(32));
+            child.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setStartDelay(Math.min(i, 8) * 45L)
+                    .setDuration(320L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+        }
+    }
+
+    private void animateChanges() {
+        if (binding != null) {
+            TransitionManager.beginDelayedTransition(binding.content, new AutoTransition().setDuration(220L));
+        }
     }
 
     private void loadRelatedTemplates() {
@@ -319,12 +307,12 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
                     row.setPadding(dp(12), dp(10), dp(12), dp(10));
                     ImageView icon = new ImageView(this);
                     icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    icon.setImageResource(R.drawable.ic_mtrl_dashboard);
+                    icon.setImageResource(R.drawable.ic_template_placeholder);
                     LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(48), dp(48));
                     iconParams.setMarginEnd(dp(12));
                     row.addView(icon, iconParams);
                     String iconUrl = candidate.iconUrl.isBlank() ? candidate.previewImageUrl : candidate.iconUrl;
-                    if (!iconUrl.isBlank()) Glide.with(this).load(iconUrl).centerCrop().placeholder(R.drawable.ic_mtrl_dashboard).error(R.drawable.ic_mtrl_dashboard).into(icon);
+                    if (!iconUrl.isBlank()) Glide.with(this).load(iconUrl).centerCrop().placeholder(R.drawable.ic_template_placeholder).error(R.drawable.ic_template_placeholder).into(icon);
                     LinearLayout column = new LinearLayout(this);
                     column.setOrientation(LinearLayout.VERTICAL);
                     column.addView(text(candidate.title, 15, R.attr.colorOnSurface, true));
@@ -355,6 +343,7 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
     }
 
     private void refreshDownloadState() {
+        animateChanges();
         downloadedPackage = DownloadedTemplates.find(getApplicationContext(), item.id);
         boolean downloaded = downloadedPackage != null && downloadedPackage.isFile();
         if (useButton != null) {
@@ -394,6 +383,7 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
         if (busy || item == null) return;
         busy = true;
         downloadCancelled = new AtomicBoolean(false);
+        animateChanges();
         useButton.setVisibility(View.GONE);
         deleteButton.setVisibility(View.GONE);
         downloadProgressRow.setVisibility(View.VISIBLE);
@@ -476,31 +466,9 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
         });
     }
 
-    private void addExpandableSection(LinearLayout root, String heading, String body) {
-        MaterialCardView card = new MaterialCardView(this);
-        card.setRadius(dp(24));
-        card.setCardElevation(0f);
-        card.setStrokeWidth(0);
-        card.setCardBackgroundColor(MaterialColors.getColor(root, R.attr.colorSurfaceContainerLow));
-        LinearLayout column = new LinearLayout(this);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(dp(16), dp(12), dp(16), dp(14));
-        column.addView(text(heading, 17, R.attr.colorOnSurface, true));
-        TextView content = text(body, 14, R.attr.colorOnSurfaceVariant, false);
-        content.setPadding(0, dp(8), 0, 0);
-        content.setHighlightColor(Color.TRANSPARENT);
-        content.setMovementMethod(LinkMovementMethod.getInstance());
-        content.setMaxLines(4);
-        column.addView(content);
-        card.addView(column);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.setMargins(dp(16), dp(4), dp(16), dp(4));
-        root.addView(card, params);
-        content.post(() -> applyDescriptionState(content, body, false));
-    }
-
     private void applyDescriptionState(TextView target, String description, boolean expanded) {
         if (target.getWidth() <= 0) return;
+        animateChanges();
         if (expanded) {
             target.setMaxLines(Integer.MAX_VALUE);
             target.setText(withInlineAction(description + " Show less", "Show less", () -> applyDescriptionState(target, description, false)));
@@ -563,45 +531,6 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
         return String.format(Locale.ROOT, "%.1f MB", value / (1024d * 1024d));
     }
 
-    private TextView addSection(LinearLayout root, String heading, String body) {
-        MaterialCardView card = new MaterialCardView(this);
-        card.setRadius(dp(24));
-        card.setCardElevation(0f);
-        card.setStrokeWidth(0);
-        card.setCardBackgroundColor(MaterialColors.getColor(
-                root, R.attr.colorSurfaceContainerLow));
-        LinearLayout column = new LinearLayout(this); column.setOrientation(LinearLayout.VERTICAL); column.setPadding(dp(16), dp(12), dp(16), dp(14));
-        column.addView(text(heading, 17, R.attr.colorOnSurface, true));
-        TextView content = text(body, 14, R.attr.colorOnSurfaceVariant, false);
-        content.setPadding(0, dp(8), 0, 0);
-        column.addView(content);
-        card.addView(column);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.setMargins(dp(16), dp(4), dp(16), dp(4));
-        root.addView(card, params);
-        return content;
-    }
-
-    private void addHeading(LinearLayout root, String label) {
-        TextView heading = text(label, 18, R.attr.colorOnSurface, true);
-        heading.setPadding(dp(20), dp(16), dp(20), dp(8));
-        root.addView(heading);
-    }
-
-    private void addLink(LinearLayout root, String label, String address) {
-        MaterialButton link = new MaterialButton(this);
-        link.setText(label);
-        link.setIconResource(R.drawable.ic_mtrl_open_in_new);
-        link.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
-        link.setOnClickListener(v -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(address))); }
-            catch (Exception error) { new MaterialAlertDialogBuilder(this).setMessage("No app could open this link.").setPositiveButton("OK", null).show(); }
-        });
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(48));
-        params.setMargins(dp(16), dp(2), dp(16), dp(4));
-        root.addView(link, params);
-    }
-
     private void loadImage(String url, ImageView image, ProgressBar progress, TextView failed) {
         if (url == null || url.isBlank()) {
             progress.setVisibility(View.GONE);
@@ -657,6 +586,7 @@ public final class TemplateDetailsActivity extends BaseAppCompatActivity {
         if (downloadCancelled != null) downloadCancelled.set(true);
         executor.shutdownNow();
         relatedContainer = null;
+        binding = null;
         super.onDestroy();
     }
 }

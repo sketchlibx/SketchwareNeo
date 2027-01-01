@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
+    android:layout_height="wrap_content"
     android:orientation="vertical">
 
     <com.google.android.material.bottomsheet.BottomSheetDragHandleView
@@ -21,37 +21,45 @@
         android:paddingHorizontal="20dp"
         android:paddingBottom="12dp" />
 
-    <com.google.android.material.button.MaterialButtonToggleGroup
+    <RadioGroup
         android:id="@+id/build_settings_tabs"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        app:selectionRequired="true"
-        app:singleSelection="true">
+        android:layout_marginHorizontal="13dp"
+        android:orientation="horizontal">
 
-        <com.google.android.material.button.MaterialButton
+        <com.google.android.material.radiobutton.MaterialRadioButton
             android:id="@+id/tab_environment_mode"
-            style="?attr/materialButtonOutlinedStyle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginHorizontal="3dp"
             android:layout_weight="1"
+            android:background="@drawable/bg_segment"
+            android:button="@null"
+            android:checked="true"
+            android:gravity="center"
+            android:minHeight="44dp"
             android:text="Environment &amp; mode"
-            android:textSize="12sp" />
+            android:textColor="@color/segment_text" />
 
-        <com.google.android.material.button.MaterialButton
+        <com.google.android.material.radiobutton.MaterialRadioButton
             android:id="@+id/tab_compiler_flags"
-            style="?attr/materialButtonOutlinedStyle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginHorizontal="3dp"
             android:layout_weight="1"
+            android:background="@drawable/bg_segment"
+            android:button="@null"
+            android:gravity="center"
+            android:minHeight="44dp"
             android:text="Compiler &amp; flags"
-            android:textSize="12sp" />
-    </com.google.android.material.button.MaterialButtonToggleGroup>
+            android:textColor="@color/segment_text" />
+    </RadioGroup>
 
     <androidx.core.widget.NestedScrollView
         android:id="@+id/preference_scroller"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
+        android:layout_height="wrap_content"
         android:layout_weight="1">
 
         <LinearLayout
@@ -143,17 +151,11 @@
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
-                    <HorizontalScrollView
+                    <RadioGroup
+                        android:id="@+id/rg_dexer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:scrollbars="none">
-
-                        <RadioGroup
-                            android:id="@+id/rg_dexer"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:orientation="horizontal" />
-                    </HorizontalScrollView>
+                        android:orientation="horizontal" />
 
                     <TextView
                         android:id="@+id/title_java_version"
@@ -165,17 +167,11 @@
                         android:textStyle="bold"
                         android:paddingTop="12dp" />
 
-                    <HorizontalScrollView
+                    <RadioGroup
+                        android:id="@+id/rg_java_version"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:scrollbars="none">
-
-                        <RadioGroup
-                            android:id="@+id/rg_java_version"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:orientation="horizontal" />
-                    </HorizontalScrollView>
+                        android:orientation="horizontal" />
 
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -467,15 +463,18 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_cancel"
-            style="?attr/borderlessButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_weight="1"
             android:text="@android:string/cancel" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_save"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            style="@style/Widget.Material3.Button"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_weight="1"
             android:layout_marginStart="8dp"
             android:text="@string/common_word_save" />
     </LinearLayout>

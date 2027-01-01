@@ -99,8 +99,8 @@ public final class SketchLogger {
                 String trimmed = line.trim();
                 if (trimmed.isEmpty() || trimmed.startsWith("--------- beginning")) continue;
                 String lower = trimmed.toLowerCase(Locale.ROOT);
-                if (lower.startsWith("logcat:") || lower.contains("unknown option")
-                        || lower.contains("unrecognized option") || lower.contains("permission denied")) {
+                if (!Character.isDigit(trimmed.charAt(0)) && (lower.startsWith("logcat:") || lower.contains("unknown option")
+                        || lower.contains("unrecognized option") || lower.contains("permission denied"))) {
                     throw new IOException(trimmed);
                 }
                 if (!usePidFilter && !belongsToProcess(trimmed, processId)) continue;

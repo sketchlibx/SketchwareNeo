@@ -1,25 +1,26 @@
 package pro.sketchware.activities.main.fragments.templates;
 
-import android.content.res.ColorStateList;
+import android.content.Context;
 import android.view.LayoutInflater;
+import android.view.Menu;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.PopupMenu;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
-import com.google.android.material.chip.Chip;
-import com.google.android.material.color.MaterialColors;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import neo.sketchware.marketplace.MarketplaceDateFormatter;
+import neo.sketchware.templates.DownloadedTemplates;
 import pro.sketchware.R;
+import pro.sketchware.utility.SketchwareUtil;
 
 final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder> {
     interface OnTemplateClick { void onClick(TemplateCatalogItem item); }
@@ -53,55 +54,51 @@ final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder>
         holder.title.setText(item.title);
         holder.description.setText(item.description.isBlank() ? "No description provided." : item.description);
         holder.category.setText(item.category);
-        holder.developer.setText(item.developer.isBlank() ? "Independent developer" : "By " + item.developer);
         holder.version.setText(item.version.isBlank() ? "" : "v" + item.version);
-        holder.version.setVisibility(item.version.isBlank() ? View.GONE : View.VISIBLE);
-        holder.featured.setVisibility(item.featured ? View.VISIBLE : View.GONE);
-        if (item.featured) {
-            holder.featured.setBackgroundTintList(ColorStateList.valueOf(
-                    MaterialColors.getColor(holder.itemView, R.attr.colorSecondaryContainer)));
-            holder.featured.setTextColor(MaterialColors.getColor(holder.itemView, R.attr.colorOnSecondaryContainer));
-        }
-        boolean official = false;
-        for (String tag : item.tags) if ("official".equalsIgnoreCase(tag.trim())) { official = true; break; }
-        holder.official.setVisibility(official ? View.VISIBLE : View.GONE);
-        if (official) {
-            holder.official.setBackgroundTintList(ColorStateList.valueOf(
-                    MaterialColors.getColor(holder.itemView, R.attr.colorCoolGreenContainer)));
-            holder.official.setTextColor(MaterialColors.getColor(holder.itemView, R.attr.colorOnCoolGreenContainer));
-        }
-        holder.category.setChipBackgroundColor(ColorStateList.valueOf(
-                MaterialColors.getColor(holder.itemView, R.attr.colorSecondaryContainer)));
-        holder.category.setTextColor(MaterialColors.getColor(holder.itemView, R.attr.colorOnSecondaryContainer));
-        holder.category.setChipIconTint(ColorStateList.valueOf(
-                MaterialColors.getColor(holder.itemView, R.attr.colorOnSecondaryContainer)));
-        String metadata = item.screenCount >= 0
-                ? item.screenCount + (item.screenCount == 1 ? " screen" : " screens") : "";
-        holder.metadata.setText(metadata);
-        holder.metadataRow.setVisibility(metadata.isEmpty() ? View.GONE : View.VISIBLE);
-        String updatedAt = MarketplaceDateFormatter.format(item.updatedAt);
-        holder.updatedAt.setText(updatedAt.isEmpty() ? "" : "Updated " + updatedAt);
-        holder.updatedAt.setVisibility(updatedAt.isEmpty() ? View.GONE : View.VISIBLE);
-        boolean hasDownloads = item.downloads >= 0;
-        boolean hasVersion = !item.version.isBlank();
-        holder.infoRow.setVisibility(hasDownloads || hasVersion ? View.VISIBLE : View.GONE);
-        holder.versionSeparator.setVisibility(hasDownloads && hasVersion ? View.VISIBLE : View.GONE);
-        holder.downloadsIcon.setVisibility(hasDownloads ? View.VISIBLE : View.GONE);
-        holder.downloadCount.setVisibility(hasDownloads ? View.VISIBLE : View.GONE);
-        if (hasDownloads) {
-            holder.downloadCount.setText(formatCount(item.downloads));
-            holder.downloadCount.setContentDescription(formatCount(item.downloads) + " downloads");
-            holder.downloadsIcon.setContentDescription("Downloads");
-        }
+
+        int downloads = item.downloads >= 0 ? View.VISIBLE : View.GONE;
+        holder.downloadsIcon.setVisibility(downloads);
+        holder.downloadCount.setVisibility(downloads);
+        holder.downloadCount.setText(formatCount(item.downloads));
+
+        int screens = item.screenCount >= 0 ? View.VISIBLE : View.GONE;
+        holder.metadataIcon.setVisibility(screens);
+        holder.metadata.setVisibility(screens);
+        holder.metadata.setText(item.screenCount + (item.screenCount == 1 ? " Screen" : " Screens"));
+
         String iconUrl = item.iconUrl.isBlank() ? item.previewImageUrl : item.iconUrl;
         if (!iconUrl.isBlank()) {
-            Glide.with(holder.icon).load(iconUrl).centerCrop().override(160, 160)
-                    .placeholder(R.drawable.ic_mtrl_dashboard).error(R.drawable.ic_mtrl_dashboard).into(holder.icon);
+            Glide.with(holder.icon).load(iconUrl).centerCrop().override(220, 220)
+                    .placeholder(R.drawable.ic_template_placeholder)
+                    .error(R.drawable.ic_template_placeholder)
+                    .into(holder.icon);
         } else {
             Glide.with(holder.icon).clear(holder.icon);
-            holder.icon.setImageResource(R.drawable.ic_mtrl_dashboard);
+            holder.icon.setImageResource(R.drawable.ic_template_placeholder);
         }
+
         holder.itemView.setOnClickListener(v -> { if (click != null) click.onClick(item); });
+        holder.more.setOnClickListener(v -> showOptions(v, item));
+    }
+
+    private void showOptions(View anchor, TemplateCatalogItem item) {
+        Context context = anchor.getContext().getApplicationContext();
+        PopupMenu menu = new PopupMenu(anchor.getContext(), anchor);
+        menu.getMenu().add(Menu.NONE, 1, Menu.NONE, "View details");
+        if (DownloadedTemplates.find(context, item.id) != null) {
+            menu.getMenu().add(Menu.NONE, 2, Menu.NONE, "Delete download");
+        }
+        menu.setOnMenuItemClickListener(menuItem -> {
+            if (menuItem.getItemId() == 1) {
+                if (click != null) click.onClick(item);
+            } else if (DownloadedTemplates.delete(context, item.id)) {
+                SketchwareUtil.toast("Downloaded template deleted");
+            } else {
+                SketchwareUtil.toast("The downloaded template could not be deleted.");
+            }
+            return true;
+        });
+        menu.show();
     }
 
     @Override public int getItemCount() { return items.size(); }
@@ -114,37 +111,28 @@ final class TemplateAdapter extends RecyclerView.Adapter<TemplateAdapter.Holder>
 
     static final class Holder extends RecyclerView.ViewHolder {
         final ImageView icon;
+        final ImageView downloadsIcon;
+        final ImageView metadataIcon;
+        final ImageView more;
         final TextView title;
         final TextView description;
-        final TextView metadata;
-        final View infoRow;
-        final View versionSeparator;
-        final View metadataRow;
-        final ImageView downloadsIcon;
-        final TextView downloadCount;
-        final Chip category;
-        final TextView developer;
+        final TextView category;
         final TextView version;
-        final TextView featured;
-        final TextView official;
-        final TextView updatedAt;
+        final TextView downloadCount;
+        final TextView metadata;
+
         Holder(View itemView) {
             super(itemView);
             icon = itemView.findViewById(R.id.template_icon);
+            downloadsIcon = itemView.findViewById(R.id.template_download_icon);
+            metadataIcon = itemView.findViewById(R.id.template_metadata_icon);
+            more = itemView.findViewById(R.id.template_more);
             title = itemView.findViewById(R.id.template_title);
             description = itemView.findViewById(R.id.template_description);
-            metadata = itemView.findViewById(R.id.template_metadata);
-            infoRow = itemView.findViewById(R.id.template_info_row);
-            versionSeparator = itemView.findViewById(R.id.template_version_separator);
-            metadataRow = itemView.findViewById(R.id.template_metadata_row);
-            downloadsIcon = itemView.findViewById(R.id.template_download_icon);
-            downloadCount = itemView.findViewById(R.id.template_download_count);
             category = itemView.findViewById(R.id.template_category);
-            developer = itemView.findViewById(R.id.template_developer);
             version = itemView.findViewById(R.id.template_version);
-            featured = itemView.findViewById(R.id.template_featured);
-            official = itemView.findViewById(R.id.template_official);
-            updatedAt = itemView.findViewById(R.id.template_updated);
+            downloadCount = itemView.findViewById(R.id.template_download_count);
+            metadata = itemView.findViewById(R.id.template_metadata);
         }
     }
 }

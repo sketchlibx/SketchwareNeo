@@ -1013,7 +1013,7 @@ public class ManageGradleActivity extends BaseAppCompatActivity {
 
     private static String javaLabel(String value) {
         return switch (value) {
-            case "1.8" -> "Java 8 (1.8)";
+            case "1.8" -> "Java 8 (1.8) ⭐ Default";
             case "11" -> "Java 11";
             case "17" -> "Java 17";
             default -> "Java " + value;

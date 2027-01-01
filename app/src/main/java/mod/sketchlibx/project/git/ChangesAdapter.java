@@ -6,7 +6,6 @@ import android.graphics.Color;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.CheckBox;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -22,10 +21,8 @@ import com.google.android.material.card.MaterialCardView;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 
 import pro.sketchware.R;
 import pro.sketchware.utility.ThemeUtils;
@@ -36,14 +33,12 @@ public class ChangesAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     private static final int TYPE_FILE = 1;
 
     private final List<Object> displayItems = new ArrayList<>();
-    private final Set<String> selectedPaths = new HashSet<>();
     private final ChangeActionCallback callback;
 
     public interface ChangeActionCallback {
         void onStageToggle(GitFile file);
         void onDiscard(GitFile file);
         void onViewDiff(GitFile file);
-        void onSelectionChanged(Set<String> selectedPaths);
     }
 
     public static final class GitFile {
@@ -131,32 +126,7 @@ public class ChangesAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         displayItems.clear();
         displayItems.addAll(newItems);
         
-        selectedPaths.removeIf(path -> newFiles.stream().noneMatch(f -> f.path.equals(path)));
-        callback.onSelectionChanged(selectedPaths);
-        
         diff.dispatchUpdatesTo(this);
-    }
-
-    public void selectAll(boolean select) {
-        if (select) {
-            for (Object o : displayItems) {
-                if (o instanceof GitFile) selectedPaths.add(((GitFile) o).path);
-            }
-        } else {
-            selectedPaths.clear();
-        }
-        notifyDataSetChanged();
-        callback.onSelectionChanged(selectedPaths);
-    }
-
-    public List<GitFile> getSelectedFiles() {
-        List<GitFile> result = new ArrayList<>();
-        for (Object o : displayItems) {
-            if (o instanceof GitFile && selectedPaths.contains(((GitFile) o).path)) {
-                result.add((GitFile) o);
-            }
-        }
-        return result;
     }
 
     @Override
@@ -222,13 +192,7 @@ public class ChangesAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
 
         vh.btnStatus.setOnClickListener(v -> callback.onStageToggle(file));
 
-        vh.checkbox.setOnCheckedChangeListener(null);
-        vh.checkbox.setChecked(selectedPaths.contains(file.path));
-        vh.checkbox.setOnCheckedChangeListener((btn, isChecked) -> {
-            if (isChecked) selectedPaths.add(file.path); else selectedPaths.remove(file.path);
-            callback.onSelectionChanged(selectedPaths);
-        });
-        vh.itemView.setOnClickListener(v -> vh.checkbox.setChecked(!vh.checkbox.isChecked()));
+        vh.itemView.setOnClickListener(v -> callback.onViewDiff(file));
 
         vh.btnMore.setOnClickListener(v -> {
             PopupMenu popup = new PopupMenu(v.getContext(), v);
@@ -247,11 +211,10 @@ public class ChangesAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     @Override public int getItemCount() { return displayItems.size(); }
 
     static class FileVH extends RecyclerView.ViewHolder {
-        CheckBox checkbox; MaterialCardView cardIcon; ImageView imgIcon;
+        MaterialCardView cardIcon; ImageView imgIcon;
         TextView tvFilename, tvFilepath; MaterialButton btnStatus; ImageButton btnMore;
         FileVH(View v) {
             super(v);
-            checkbox = v.findViewById(R.id.checkbox_file);
             cardIcon = v.findViewById(R.id.card_file_icon);
             imgIcon = v.findViewById(R.id.img_file_icon);
             tvFilename = v.findViewById(R.id.tv_filename);

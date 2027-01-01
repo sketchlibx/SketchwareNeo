@@ -10,12 +10,6 @@
     android:paddingHorizontal="16dp"
     android:paddingVertical="8dp">
 
-    <CheckBox
-        android:id="@+id/checkbox_file"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginEnd="6dp" />
-
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/card_file_icon"
         android:layout_width="36dp"
@@ -46,7 +40,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textAppearance="?attr/textAppearanceBodySmall"
             android:textColor="?attr/colorOnSurface"
             android:textStyle="bold"
             tools:text="main.xml" />
@@ -66,8 +60,10 @@
         android:id="@+id/btn_stage_status"
         style="@style/Widget.Material3.Button.OutlinedButton"
         android:layout_width="wrap_content"
-        android:layout_height="36dp"
+        android:layout_height="32dp"
         android:layout_marginEnd="4dp"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
         android:minWidth="0dp"
         android:paddingHorizontal="12dp"
         android:text="Stage"

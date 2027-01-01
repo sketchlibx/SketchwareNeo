@@ -96,8 +96,6 @@ import org.spongycastle.jce.provider.BouncyCastleProvider;
 import java.io.File;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.security.Security;
 import java.util.HashMap;
 import java.util.LinkedList;
@@ -171,6 +169,7 @@ import mod.jbk.diagnostic.CompileErrorSaver;
 import mod.jbk.diagnostic.MissingFileException;
 import mod.jbk.util.LogUtil;
 import mod.khaled.logcat.LogReaderActivity;
+import neo.sketchware.buildtools.RemoteDebugActivity;
 import mod.sketchlibx.search.GlobalSearchDialog;
 import mod.sketchlibx.search.SearchResult;
 import mod.sketchlibx.project.git.GitWorkspace;
@@ -240,6 +239,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }
             });
     private PopupMenu bottomPopupMenu;
+    private DesignOptionsMenu optionsMenu;
     private MaterialButton btnRun;
     private MaterialButton btnOptions;
     private MaterialButton btnDevicePreview;
@@ -851,7 +851,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         }
 
         btnOptions = binding.btnOptions;
-        btnOptions.setOnClickListener(v -> bottomPopupMenu.show());
+        btnOptions.setOnClickListener(v -> optionsMenu.show(btnOptions));
 
         bottomPopupMenu = new PopupMenu(this, btnOptions);
         bottomMenu = bottomPopupMenu.getMenu();
@@ -877,7 +877,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             return true;
         });
 
-        bottomMenu.add(Menu.NONE, 3, Menu.NONE, "Show last compile error").setOnMenuItemClickListener(item -> {
+        bottomMenu.add(Menu.NONE, 3, Menu.NONE, "Last compile error").setOnMenuItemClickListener(item -> {
             new CompileErrorSaver(sc_id).showLastErrors(this);
             return true;
         });
@@ -901,7 +901,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             return true;
         });
 
-        bottomMenu.add(Menu.NONE, 6, Menu.NONE, "Show Apk signatures").setVisible(false).setOnMenuItemClickListener(item -> {
+        bottomMenu.add(Menu.NONE, 6, Menu.NONE, "APK signatures").setVisible(false).setOnMenuItemClickListener(item -> {
             ApkSignatures apkSignatures = new ApkSignatures(this, q.finalToInstallApkPath);
             apkSignatures.showSignaturesDialog();
             return true;
@@ -924,28 +924,38 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         return true;
         });
 
+        bottomMenu.add(Menu.NONE, 11, Menu.NONE, "Wireless debugging").setOnMenuItemClickListener(item -> {
+            Intent intent = new Intent(this, RemoteDebugActivity.class);
+            intent.putExtra("sc_id", sc_id);
+            startActivity(intent);
+            return true;
+        });
+
         bottomMenu.add(Menu.NONE, 10, Menu.NONE, "Git Client").setOnMenuItemClickListener(item -> {
             checkAndInitGit();
             return true;
         });
 
-        try {
-            Field popupField = PopupMenu.class.getDeclaredField("mPopup");
-            popupField.setAccessible(true);
-            Object helper = popupField.get(bottomPopupMenu);
-            if (helper != null) {
-                Method forceIcons = helper.getClass().getDeclaredMethod("setForceShowIcon", boolean.class);
-                forceIcons.setAccessible(true);
-                forceIcons.invoke(helper, true);
-            }
-        } catch (Exception ignored) { }
-        bottomPopupMenu.setOnDismissListener(menu -> btnOptions.setChecked(false));
+        optionsMenu = new DesignOptionsMenu(this, bottomMenu);
+        optionsMenu.setOnDismissListener(() -> btnOptions.setChecked(false));
 
         xmlLayoutOrientation = binding.imgOrientation;
         viewPager = binding.viewpager;
         viewPager.setAdapter(new ViewPagerAdapter(getSupportFragmentManager()));
         viewPager.setOffscreenPageLimit(3);
         viewPager.addOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
+            private int scrollState = ViewPager.SCROLL_STATE_IDLE;
+            private boolean pendingRefresh;
+
+            @Override
+            public void onPageScrollStateChanged(int state) {
+                scrollState = state;
+                if (state == ViewPager.SCROLL_STATE_IDLE && pendingRefresh) {
+                    pendingRefresh = false;
+                    refresh();
+                }
+            }
+
             @Override
             public void onPageSelected(int position) {
                 if (currentTabNumber == 1) {
@@ -971,7 +981,11 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                         viewTabAdapter.showHidePropertyView(false);
                     }
                 }
-                refresh();
+                if (scrollState == ViewPager.SCROLL_STATE_IDLE) {
+                    refresh();
+                } else {
+                    pendingRefresh = true;
+                }
                 currentTabNumber = position;
                 invalidateOptionsMenu();
             }
@@ -1059,6 +1073,7 @@ private void checkAndInitGit() {
     @Override
     public void onDestroy() {
         TerminalBuildBridge.unregister(sc_id, terminalBuildHost);
+        if (optionsMenu != null) optionsMenu.dismissNow();
         super.onDestroy();
         if (isFinishing()) TerminalSessionManager.releaseProject(this, sc_id);
         unregisterReceiver(buildCancelReceiver);

@@ -36,7 +36,6 @@ import a.a.a.mB;
 import dev.chrisbanes.insetter.Insetter;
 import dev.chrisbanes.insetter.Side;
 import neo.sketchware.buildtools.BuildToolsActivity;
-import neo.sketchware.buildtools.RemoteDebugActivity;
 import neo.sketchware.ai.AiAgentSettingsActivity;
 import mod.hilal.saif.activities.tools.AppSettings;
 import mod.hilal.saif.activities.tools.BlocksManager;
@@ -220,10 +219,6 @@ public class MainDrawer extends NavigationView {
             activity.startActivity(intent);
         } else if (id == R.id.build_tools) {
             Intent intent = new Intent(activity, BuildToolsActivity.class);
-            intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            activity.startActivity(intent);
-        } else if (id == R.id.wireless_debugging) {
-            Intent intent = new Intent(activity, RemoteDebugActivity.class);
             intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
             activity.startActivity(intent);
         } else if (id == R.id.component_manager) {
